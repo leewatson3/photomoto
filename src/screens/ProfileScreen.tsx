@@ -118,7 +118,7 @@ export default function ProfileScreen() {
 
         <TouchableOpacity
           style={styles.menuItem}
-          onPress={() => router.push('/(tabs)/index')}
+          onPress={() => router.push('/')}
         >
           <Ionicons name="images-outline" size={20} color={colors.orange} />
           <Text style={styles.menuLabel}>My shotis</Text>

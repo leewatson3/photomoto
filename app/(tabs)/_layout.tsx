@@ -93,7 +93,7 @@ export default function TabLayout() {
           title: 'PhotoMoto',
           tabBarLabel: 'Feed',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="images-outline" size={size} color={color} />
+            <Ionicons name="images-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -103,7 +103,7 @@ export default function TabLayout() {
           title: 'Shoot',
           tabBarLabel: 'Shoot',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="camera-outline" size={size} color={color} />
+            <Ionicons name="camera-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -113,7 +113,7 @@ export default function TabLayout() {
           title: 'Events',
           tabBarLabel: 'Events',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="ticket-outline" size={size} color={color} />
+            <Ionicons name="ticket-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -123,7 +123,7 @@ export default function TabLayout() {
           title: 'Review',
           tabBarLabel: 'Review',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="heart-outline" size={size} color={color} />
+            <Ionicons name="heart-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -133,7 +133,7 @@ export default function TabLayout() {
           title: 'Profile',
           href: null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+            <Ionicons name="person-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -143,7 +143,7 @@ export default function TabLayout() {
         title: 'Johnte AI',
          href: null,
         tabBarIcon: ({ color, size }) => (
-      <Ionicons name="chatbubble-ellipses-outline" size={size} color={color} />
+      <Ionicons name="chatbubble-ellipses-outline" size={size} color={color as string} />
        ),
      }}
       />
@@ -153,7 +153,7 @@ export default function TabLayout() {
           title: 'Sell tickets',
           href: null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="pricetags-outline" size={size} color={color} />
+            <Ionicons name="pricetags-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -163,7 +163,7 @@ export default function TabLayout() {
           title: 'Highlights',
           href: null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="star-outline" size={size} color={color} />
+            <Ionicons name="star-outline" size={size} color={color as string} />
           ),
         }}
       />

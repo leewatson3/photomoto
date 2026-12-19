@@ -37,7 +37,7 @@ export default function LoginScreen({ onLogin }: { onLogin: () => void }) {
       if (error) {
         Alert.alert('Error', error.message)
       } else {
-        Alert.alert('Almost there! 🔥', 'Check your email to confirm your account, then log in.')
+        Alert.alert('Almost there', 'Check your email to confirm your account, then log in.')
         setIsSignUp(false)
       }
     } else {
@@ -110,7 +110,7 @@ export default function LoginScreen({ onLogin }: { onLogin: () => void }) {
               <ActivityIndicator color={colors.white} />
             ) : (
               <Text style={styles.authBtnText}>
-                {isSignUp ? 'Create account 🔥' : 'Log in'}
+                {isSignUp ? 'Create account' : 'Log in'}
               </Text>
             )}
           </TouchableOpacity>

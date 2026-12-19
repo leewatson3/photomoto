@@ -64,6 +64,7 @@ const STK_ERRORS: Record<string, string> = {
   price_changed: 'The organizer has just changed this ticket’s price. Check the new total and try again.',
   stk_failed: 'M-Pesa couldn’t send the prompt to your phone. Try again in a moment.',
   server_error: 'The payment service had a problem. You have not been charged. Try again.',
+  mpesa_unavailable: 'M-Pesa is not responding right now. You have not been charged. Try again in a few minutes.',
 }
 
 async function readFunctionError(error: unknown): Promise<string> {
@@ -472,7 +473,10 @@ export default function TicketsScreen() {
           <Text style={styles.mpesaBtnText}>Pay with M-Pesa</Text>
         </TouchableOpacity>
 
-        <Text style={styles.secureNote}>🔒 Secured by Safaricom Daraja API</Text>
+        <View style={styles.secureRow}>
+          <Ionicons name="lock-closed" size={11} color={colors.stone} />
+          <Text style={styles.secureNote}>Secured by Safaricom Daraja API</Text>
+        </View>
       </ScrollView>
     )
   }
@@ -497,7 +501,6 @@ export default function TicketsScreen() {
 
           <View style={styles.phoneInputWrap}>
             <View style={styles.phonePrefix}>
-              <Text style={styles.phonePrefixFlag}>🇰🇪</Text>
               <Text style={styles.phonePrefixCode}>+254</Text>
             </View>
             <TextInput
@@ -561,7 +564,7 @@ export default function TicketsScreen() {
               <Ionicons name="phone-portrait-outline" size={32} color={colors.green} />
             </View>
             <Text style={styles.stkTitle}>
-              {timedOut ? 'Still waiting for M-Pesa' : 'Check your phone 📱'}
+              {timedOut ? 'Still waiting for M-Pesa' : 'Check your phone'}
             </Text>
             <Text style={styles.waitSub}>
               {timedOut
@@ -667,7 +670,7 @@ export default function TicketsScreen() {
           <View style={styles.successIcon}>
             <Ionicons name="checkmark" size={32} color={colors.white} />
           </View>
-          <Text style={styles.successTitle}>Ticket confirmed! 🔥</Text>
+          <Text style={styles.successTitle}>Ticket confirmed</Text>
           <Text style={styles.successSub}>
             KES {payment.amount.toLocaleString()} paid via M-Pesa · Receipt: {receipt}
           </Text>
@@ -1031,6 +1034,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.white,
   },
+  secureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
   secureNote: {
     textAlign: 'center',
     fontSize: 11,
@@ -1077,9 +1086,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRightWidth: 0.5,
     borderRightColor: colors.nightLight,
-  },
-  phonePrefixFlag: {
-    fontSize: 16,
   },
   phonePrefixCode: {
     fontSize: 14,

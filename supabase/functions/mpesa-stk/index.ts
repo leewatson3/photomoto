@@ -2,12 +2,15 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { MAX_QUANTITY, MAX_TRANSACTION, ticketTotal } from '../_shared/pricing.ts'
 
-const CONSUMER_KEY = Deno.env.get('MPESA_CONSUMER_KEY') ?? ''
-const CONSUMER_SECRET = Deno.env.get('MPESA_CONSUMER_SECRET') ?? ''
-const SHORTCODE = Deno.env.get('MPESA_SHORTCODE') ?? '174379'
-const PASSKEY = Deno.env.get('MPESA_PASSKEY') ?? ''
-const CALLBACK_URL = Deno.env.get('MPESA_CALLBACK_URL') ?? ''
-const CALLBACK_TOKEN = Deno.env.get('MPESA_CALLBACK_TOKEN') ?? ''
+// Secrets pasted into the dashboard often carry a stray space or newline,
+// which makes Safaricom reject the credentials. Trim them.
+const env = (name: string, fallback = '') => (Deno.env.get(name) ?? fallback).trim()
+const CONSUMER_KEY = env('MPESA_CONSUMER_KEY')
+const CONSUMER_SECRET = env('MPESA_CONSUMER_SECRET')
+const SHORTCODE = env('MPESA_SHORTCODE', '174379')
+const PASSKEY = env('MPESA_PASSKEY')
+const CALLBACK_URL = env('MPESA_CALLBACK_URL')
+const CALLBACK_TOKEN = env('MPESA_CALLBACK_TOKEN')
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 const SUPABASE_SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -86,9 +89,14 @@ async function getAccessToken(): Promise<string> {
     'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
     { headers: { Authorization: `Basic ${credentials}` } }
   )
-  if (!response.ok) throw new Error('mpesa_auth_failed')
-  const data = await response.json()
-  if (!data.access_token) throw new Error('mpesa_auth_failed')
+  const text = await response.text()
+  let data: { access_token?: string } = {}
+  try { data = JSON.parse(text) } catch { /* not JSON */ }
+  if (!response.ok || !data.access_token) {
+    // Status and Safaricom's message only; never the credentials.
+    console.error('mpesa_auth_failed', { status: response.status, body: text.slice(0, 300) })
+    throw new Error('mpesa_auth_failed')
+  }
   return data.access_token
 }
 
@@ -108,6 +116,9 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
 
+  // Set once the payment row exists, so a failure after that point can mark
+  // it failed instead of leaving it pending (which holds tickets for 15 min).
+  let pendingPaymentId: string | null = null
   try {
     if (!CALLBACK_URL || !CALLBACK_TOKEN) {
       console.error('mpesa_stk_misconfigured', {
@@ -179,6 +190,8 @@ serve(async (req) => {
       return jsonResponse({ error: 'server_error' }, 500)
     }
 
+    pendingPaymentId = payment.id
+
     // 4. Trigger STK push
     const accessToken = await getAccessToken()
     const timestamp = getTimestamp()
@@ -208,8 +221,15 @@ serve(async (req) => {
       }
     )
 
-    const stkData = await stkResponse.json()
-    console.log('stk_response', JSON.stringify({ reference, code: stkData.ResponseCode }))
+    const stkText = await stkResponse.text()
+    let stkData: Record<string, string> = {}
+    try { stkData = JSON.parse(stkText) } catch { /* not JSON */ }
+    console.log('stk_response', JSON.stringify({
+      reference,
+      status: stkResponse.status,
+      code: stkData.ResponseCode,
+      error: stkData.errorMessage ?? (stkData.ResponseCode ? undefined : stkText.slice(0, 300)),
+    }))
 
     if (stkData.ResponseCode === '0') {
       await admin
@@ -231,10 +251,22 @@ serve(async (req) => {
       .from('payments')
       .update({ status: 'failed', failure_reason: stkData.errorMessage ?? 'unknown' })
       .eq('id', payment.id)
+    pendingPaymentId = null
 
     return jsonResponse({ success: false, error: 'stk_failed' }, 400)
   } catch (e) {
+    const reason = e instanceof Error ? e.message : 'unknown'
     console.error('mpesa_stk_error', e)
+    if (pendingPaymentId) {
+      const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE)
+      await admin
+        .from('payments')
+        .update({ status: 'failed', failure_reason: reason })
+        .eq('id', pendingPaymentId)
+        .eq('status', 'pending')
+        .then(({ error }) => { if (error) console.error('payment_fail_update_failed', error) })
+    }
+    if (reason === 'mpesa_auth_failed') return jsonResponse({ error: 'mpesa_unavailable' }, 503)
     return jsonResponse({ error: 'server_error' }, 500)
   }
 })

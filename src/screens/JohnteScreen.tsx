@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import {
   ActivityIndicator, Dimensions,
   KeyboardAvoidingView,
@@ -22,12 +22,12 @@ type Message = {
   time: string
 }
 
-const QUICK_REPLIES = [
-  '🎵 Events this weekend?',
-  '🎟️ My tickets',
-  '📸 How to upload shotis',
-  '🔥 What is Moto?',
-  '🗺️ Navigate the app',
+const QUICK_REPLIES: { icon: ComponentProps<typeof Ionicons>['name']; label: string }[] = [
+  { icon: 'musical-notes-outline', label: 'Events this weekend?' },
+  { icon: 'ticket-outline', label: 'My tickets' },
+  { icon: 'camera-outline', label: 'How to upload shotis' },
+  { icon: 'flame-outline', label: 'What is Moto?' },
+  { icon: 'map-outline', label: 'Navigate the app' },
 ]
 
 function now() {
@@ -219,13 +219,14 @@ export default function JohnteScreen() {
         contentContainerStyle={styles.quickReplies}
         style={styles.quickRepliesWrap}
       >
-        {QUICK_REPLIES.map((q, i) => (
+        {QUICK_REPLIES.map((q) => (
           <TouchableOpacity
-            key={i}
+            key={q.label}
             style={styles.quickReply}
-            onPress={() => sendMessage(q)}
+            onPress={() => sendMessage(q.label)}
           >
-            <Text style={styles.quickReplyText}>{q}</Text>
+            <Ionicons name={q.icon} size={14} color={colors.orange} />
+            <Text style={styles.quickReplyText}>{q.label}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -442,6 +443,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderWidth: 0.5,
     borderColor: colors.nightLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   quickReplyText: {
     fontSize: 12,

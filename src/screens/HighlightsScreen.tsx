@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons'
 import { useEffect, useRef, useState } from 'react'
 import {
     ActivityIndicator,
@@ -8,19 +9,20 @@ import {
     TouchableOpacity,
     View
 } from 'react-native'
+import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
 import { supabase } from '../lib/supabase'
+import { formatClock } from '../lib/time'
 import colors from '../theme/colors'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
-const SCREEN_HEIGHT = Dimensions.get('window').height
 
 type Photo = {
   id: string
   user_name: string
   initials: string
-  caption: string
+  caption: string | null
   event_name: string
-  image_url: string
+  image_url: string | null
   created_at: string
 }
 
@@ -53,23 +55,32 @@ export default function HighlightsScreen() {
     }
   }, [currentIndex, photos, viewMode, paused])
 
+  // Download the next photo while this one is showing.
+  useEffect(() => {
+    prefetchPhotos([photos[currentIndex + 1]?.image_url])
+  }, [currentIndex, photos])
+
   async function fetchPhotos() {
     const { data, error } = await supabase
       .from('photos')
-      .select('*')
+      .select('id, user_name, initials, caption, event_name, image_url, created_at')
       .order('created_at', { ascending: false })
       .limit(10)
 
-    if (!error && data) setPhotos(data)
+    if (!error && data) {
+      setPhotos(data)
+      prefetchPhotos(data.slice(0, 2).map((p) => p.image_url))
+    }
     setLoading(false)
   }
 
   function startProgress() {
     progressAnim.setValue(0)
+    // Native driver: the bar animates on the UI thread, not via JS layout every frame.
     progressRef.current = Animated.timing(progressAnim, {
       toValue: 1,
       duration: SLIDE_DURATION,
-      useNativeDriver: false,
+      useNativeDriver: true,
     })
     progressRef.current.start(({ finished }) => {
       if (finished) nextSlide()
@@ -111,7 +122,7 @@ export default function HighlightsScreen() {
   if (photos.length === 0) {
     return (
       <View style={styles.emptyWrap}>
-        <Text style={styles.emptyEmoji}>📸</Text>
+        <Ionicons name="images-outline" size={56} color={colors.nightLight} />
         <Text style={styles.emptyTitle}>No shotis yet</Text>
         <Text style={styles.emptySub}>Take some photos and swipe to vote first!</Text>
       </View>
@@ -131,7 +142,8 @@ export default function HighlightsScreen() {
             style={styles.viewToggle}
             onPress={() => setViewMode('reel')}
           >
-            <Text style={styles.viewToggleText}>▶ Reel</Text>
+            <Ionicons name="play" size={12} color={colors.white} />
+            <Text style={styles.viewToggleText}>Reel</Text>
           </TouchableOpacity>
         </View>
 
@@ -145,14 +157,19 @@ export default function HighlightsScreen() {
                 setViewMode('reel')
               }}
             >
-              <View style={[styles.gridPhoto, { backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length] }]}>
-                <Text style={styles.gridPhotoEmoji}>📸</Text>
-              </View>
+              <PhotoImage
+                uri={photo.image_url}
+                recyclingKey={photo.id}
+                style={styles.gridPhoto}
+                iconSize={32}
+                backgroundColor={AVATAR_COLORS[i % AVATAR_COLORS.length]}
+              />
               <View style={[styles.gridRank, { backgroundColor: RANK_COLORS[i] ?? RANK_COLORS[3] }]}>
                 <Text style={styles.gridRankText}>{RANK_LABELS[i] ?? `${i + 1}`}</Text>
               </View>
               <View style={styles.gridVotes}>
-                <Text style={styles.gridVotesText}>🔥 {Math.max(10 - i * 1, 1) * 47}</Text>
+                <Ionicons name="flame" size={10} color={colors.orange} />
+                <Text style={styles.gridVotesText}>{Math.max(10 - i * 1, 1) * 47}</Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -173,9 +190,13 @@ export default function HighlightsScreen() {
     <View style={styles.container}>
 
       {/* Fullscreen background */}
-      <View style={[styles.reelBg, { backgroundColor: avatarColor }]}>
-        <Text style={styles.reelBgEmoji}>📸</Text>
-      </View>
+      <PhotoImage
+        uri={current.image_url}
+        recyclingKey={current.id}
+        style={styles.reelBg}
+        iconSize={96}
+        backgroundColor={avatarColor}
+      />
 
       {/* Dark overlay */}
       <View style={styles.reelOverlay} />
@@ -193,12 +214,7 @@ export default function HighlightsScreen() {
                 <View style={styles.progressDot}>
                   <Animated.View style={[
                     styles.progressDotFill,
-                    {
-                      width: progressAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: ['0%', '100%'],
-                      })
-                    }
+                    { transform: [{ scaleX: progressAnim }] },
                   ]} />
                 </View>
               ) : (
@@ -211,14 +227,15 @@ export default function HighlightsScreen() {
         {/* Header row */}
         <View style={styles.reelHeader}>
           <View style={styles.reelEventPill}>
-            <Text style={styles.reelEventPillText}>★ Top shotis · Blankets & Wine</Text>
+            <Ionicons name="star" size={11} color={colors.white} />
+            <Text style={styles.reelEventPillText}>Top shotis · Blankets & Wine</Text>
           </View>
           <View style={styles.reelActions}>
             <TouchableOpacity style={styles.reelIconBtn} onPress={togglePause}>
-              <Text style={styles.reelIconBtnText}>{paused ? '▶' : '⏸'}</Text>
+              <Ionicons name={paused ? 'play' : 'pause'} size={15} color={colors.white} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.reelIconBtn} onPress={() => setViewMode('grid')}>
-              <Text style={styles.reelIconBtnText}>⊞</Text>
+              <Ionicons name="grid-outline" size={15} color={colors.white} />
             </TouchableOpacity>
           </View>
         </View>
@@ -243,7 +260,7 @@ export default function HighlightsScreen() {
         <View style={styles.voteBarWrap}>
           <View style={styles.voteBarTop}>
             <View style={styles.voteBarLeft}>
-              <Text style={styles.voteFireIcon}>🔥</Text>
+              <Ionicons name="flame" size={15} color={colors.orange} />
               <Text style={styles.voteCount}>{votes.toLocaleString()}</Text>
               <Text style={styles.voteLabel}> Moto votes</Text>
             </View>
@@ -262,7 +279,7 @@ export default function HighlightsScreen() {
           <View>
             <Text style={styles.shooterName}>{current.user_name}</Text>
             <Text style={styles.shooterMeta}>
-              Shot {currentIndex + 1} of {photos.length} · {new Date(current.created_at).toLocaleTimeString()}
+              Shot {currentIndex + 1} of {photos.length} · {formatClock(current.created_at)}
             </Text>
           </View>
         </View>
@@ -274,10 +291,12 @@ export default function HighlightsScreen() {
         {/* CTA buttons */}
         <View style={styles.ctaRow}>
           <TouchableOpacity style={styles.ctaSave}>
-            <Text style={styles.ctaSaveText}>↓ Save photo</Text>
+            <Ionicons name="download-outline" size={16} color={colors.nightMid} />
+            <Text style={styles.ctaSaveText}>Save photo</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.ctaShare}>
-            <Text style={styles.ctaShareText}>↗ Share</Text>
+            <Ionicons name="share-outline" size={16} color={colors.white} />
+            <Text style={styles.ctaShareText}>Share</Text>
           </TouchableOpacity>
         </View>
 
@@ -310,9 +329,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 32,
     gap: 12,
-  },
-  emptyEmoji: {
-    fontSize: 56,
   },
   emptyTitle: {
     fontSize: 20,
@@ -351,6 +367,9 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     paddingHorizontal: 14,
     paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   viewToggleText: {
     fontSize: 12,
@@ -370,11 +389,6 @@ const styles = StyleSheet.create({
   gridPhoto: {
     width: '100%',
     aspectRatio: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gridPhotoEmoji: {
-    fontSize: 32,
   },
   gridRank: {
     position: 'absolute',
@@ -399,6 +413,9 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     paddingHorizontal: 6,
     paddingVertical: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   gridVotesText: {
     fontSize: 9,
@@ -411,12 +428,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reelBgEmoji: {
-    fontSize: 120,
-    opacity: 0.3,
   },
   reelOverlay: {
     position: 'absolute',
@@ -457,8 +468,11 @@ const styles = StyleSheet.create({
   },
   progressDotFill: {
     height: '100%',
+    width: '100%',
     backgroundColor: colors.white,
     borderRadius: 99,
+    // Grow from the left edge as scaleX goes 0 → 1.
+    transformOrigin: 'left',
   },
   reelHeader: {
     flexDirection: 'row',
@@ -470,6 +484,9 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     paddingHorizontal: 12,
     paddingVertical: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   reelEventPillText: {
     fontSize: 11,
@@ -487,10 +504,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  reelIconBtnText: {
-    fontSize: 14,
-    color: colors.white,
   },
   tapZones: {
     position: 'absolute',
@@ -549,9 +562,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  voteFireIcon: {
-    fontSize: 14,
   },
   voteCount: {
     fontSize: 14,
@@ -621,6 +631,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
   },
   ctaSaveText: {
     fontSize: 13,
@@ -635,6 +648,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
   },
   ctaShareText: {
     fontSize: 13,

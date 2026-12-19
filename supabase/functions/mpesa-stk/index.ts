@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { findPurchasableTier, MAX_QUANTITY, ticketTotal } from '../_shared/ticket-catalog.ts'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { MAX_QUANTITY, MAX_TRANSACTION, ticketTotal } from '../_shared/pricing.ts'
 
 const CONSUMER_KEY = Deno.env.get('MPESA_CONSUMER_KEY') ?? ''
 const CONSUMER_SECRET = Deno.env.get('MPESA_CONSUMER_SECRET') ?? ''
@@ -43,18 +43,41 @@ function callbackUrlWithToken(): string {
 // Daraja allows at most 12 characters in AccountReference.
 const REFERENCE_PATTERN = /^[A-Za-z0-9-]{1,12}$/
 
-// Resolves what is being bought from the shared catalog. The client says
-// which ticket and how many; the price always comes from here.
-function resolveTicket(body: Record<string, unknown>):
-  | { eventId: string; tierId: string; quantity: number; amount: number }
-  | null {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+type ResolvedTicket = { eventId: string; tierId: string; quantity: number; amount: number }
+
+// Resolves what is being bought from the organizer's ticket_tiers row. The
+// client says which ticket and how many; the price always comes from the
+// database. Returns an error code instead when it can't be sold.
+async function resolveTicket(
+  admin: SupabaseClient,
+  body: Record<string, unknown>,
+): Promise<ResolvedTicket | { error: string }> {
   const { eventId, tierId, quantity } = body
-  if (typeof eventId !== 'string' || typeof tierId !== 'string') return null
+  if (typeof eventId !== 'string' || typeof tierId !== 'string') return { error: 'invalid_ticket' }
+  if (!UUID_PATTERN.test(eventId) || !UUID_PATTERN.test(tierId)) return { error: 'invalid_ticket' }
   const qty = Number(quantity)
-  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QUANTITY) return null
-  const tier = findPurchasableTier(eventId, tierId)
-  if (!tier) return null
-  return { eventId, tierId, quantity: qty, amount: ticketTotal(tier, qty) }
+  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QUANTITY) return { error: 'invalid_ticket' }
+
+  const { data: tier, error } = await admin
+    .from('ticket_tiers')
+    .select('id, event_id, price, is_on_sale')
+    .eq('id', tierId)
+    .eq('event_id', eventId)
+    .maybeSingle()
+  if (error) throw error
+  if (!tier || !tier.is_on_sale) return { error: 'invalid_ticket' }
+
+  const { data: availability, error: availabilityError } = await admin
+    .rpc('ticket_tier_availability', { p_tier_ids: [tierId] })
+  if (availabilityError) throw availabilityError
+  const remaining = availability?.[0]?.remaining
+  if (remaining !== null && remaining !== undefined && remaining < qty) {
+    return { error: 'sold_out' }
+  }
+
+  return { eventId, tierId, quantity: qty, amount: ticketTotal(tier.price, qty) }
 }
 
 async function getAccessToken(): Promise<string> {
@@ -115,20 +138,23 @@ serve(async (req) => {
     }
     const formattedPhone = formatPhone(phone)
     if (!formattedPhone) return jsonResponse({ error: 'invalid_phone' }, 400)
-    const ticket = resolveTicket(body)
-    if (!ticket) return jsonResponse({ error: 'invalid_ticket' }, 400)
+    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE)
+    const ticket = await resolveTicket(admin, body)
+    if ('error' in ticket) {
+      return jsonResponse({ error: ticket.error }, ticket.error === 'sold_out' ? 409 : 400)
+    }
 
-    // The client's amount is only what it showed the user. Charge the catalog
-    // price; if they differ (stale app or tampering), refuse rather than bill
-    // a figure the user never saw.
+    // The client's amount is only what it showed the user. Charge the
+    // organizer's current price; if they differ (price changed since the app
+    // loaded it, or tampering), refuse rather than bill a figure the user
+    // never saw.
     if (Number(amount) !== ticket.amount) {
       console.warn('price_mismatch', { reference, sent: amount, expected: ticket.amount })
       return jsonResponse({ error: 'price_changed', amount: ticket.amount }, 409)
     }
-    if (ticket.amount > 150000) return jsonResponse({ error: 'invalid_amount' }, 400)
+    if (ticket.amount > MAX_TRANSACTION) return jsonResponse({ error: 'invalid_amount' }, 400)
 
     // 3. Idempotency: insert payment row first, fail loudly on duplicate reference
-    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE)
     const { data: payment, error: insertError } = await admin
       .from('payments')
       .insert({

@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons'
 import { FunctionsHttpError } from '@supabase/supabase-js'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
   AppState,
+  RefreshControl,
   ScrollView,
   StyleSheet, Text,
   TextInput,
@@ -13,13 +15,11 @@ import {
 } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
 import {
-  EVENTS,
   MAX_QUANTITY,
   PLATFORM_FEE,
   ticketTotal,
-  type TicketEvent,
-  type TicketTier,
-} from '../../supabase/functions/_shared/ticket-catalog'
+} from '../../supabase/functions/_shared/pricing'
+import { loadEvents, type TicketEvent, type TicketTier } from '../lib/events'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 
@@ -60,7 +60,8 @@ const STK_ERRORS: Record<string, string> = {
   invalid_phone: 'That doesn’t look like a Safaricom number. Use 07XX or 01XX.',
   invalid_amount: 'That amount can’t be paid via M-Pesa.',
   invalid_ticket: 'This ticket isn’t on sale any more. Go back and pick another.',
-  price_changed: 'Ticket prices have changed. Please update the app and try again.',
+  sold_out: 'Not enough of these tickets are left. Try a smaller quantity or another ticket.',
+  price_changed: 'The organizer has just changed this ticket’s price. Check the new total and try again.',
   stk_failed: 'M-Pesa couldn’t send the prompt to your phone. Try again in a moment.',
   server_error: 'The payment service had a problem. You have not been charged. Try again.',
 }
@@ -78,9 +79,14 @@ async function readFunctionError(error: unknown): Promise<string> {
 type Screen = 'browse' | 'checkout' | 'stk' | 'waiting' | 'failed' | 'success'
 
 export default function TicketsScreen() {
+  const router = useRouter()
   const [screen, setScreen] = useState<Screen>('browse')
-  const [selectedEvent, setSelectedEvent] = useState(EVENTS[0])
-  const [selectedTier, setSelectedTier] = useState<TicketTier>(EVENTS[0].tiers[0])
+  const [events, setEvents] = useState<TicketEvent[]>([])
+  const [eventsLoading, setEventsLoading] = useState(true)
+  const [eventsError, setEventsError] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [selectedEvent, setSelectedEvent] = useState<TicketEvent | null>(null)
+  const [selectedTier, setSelectedTier] = useState<TicketTier | null>(null)
   const [qty, setQty] = useState(1)
   const [phone, setPhone] = useState('')
   const [loading, setLoading] = useState(false)
@@ -90,11 +96,56 @@ export default function TicketsScreen() {
   const [checking, setChecking] = useState(false)
   const pollStartedAt = useRef(0)
 
-  // Display only: mpesa-stk computes the amount charged from the same catalog.
-  const total = ticketTotal(selectedTier, qty)
+  // Display only: mpesa-stk charges the organizer's price from the database
+  // and refuses if this total no longer matches it.
+  const total = selectedTier ? ticketTotal(selectedTier.price, qty) : 0
+
+  const refreshEvents = useCallback(async () => {
+    try {
+      const list = await loadEvents()
+      setEvents(list)
+      setEventsError(false)
+      return list
+    } catch (e: any) {
+      console.log('events_load_failed', e?.message)
+      setEventsError(true)
+      return null
+    } finally {
+      setEventsLoading(false)
+    }
+  }, [])
+
+  // Reload whenever the tab gains focus, e.g. after an organizer edits prices.
+  useFocusEffect(
+    useCallback(() => {
+      if (screen === 'browse') refreshEvents()
+    }, [screen, refreshEvents])
+  )
+
+  async function pullToRefresh() {
+    setRefreshing(true)
+    await refreshEvents()
+    setRefreshing(false)
+  }
+
+  // After the server reports a new price or sold-out tier, show the current
+  // figures before the user tries again.
+  async function reloadSelection() {
+    const list = await refreshEvents()
+    const event = list?.find((e) => e.id === selectedEvent?.id)
+    const tier = event?.tiers.find((t) => t.id === selectedTier?.id)
+    if (!event || !tier || !tier.available) {
+      setScreen('browse')
+      return
+    }
+    setSelectedEvent(event)
+    setSelectedTier(tier)
+    if (tier.remaining !== null) setQty((q) => Math.max(1, Math.min(q, tier.remaining ?? q)))
+    setScreen('checkout')
+  }
 
   function selectTicket(event: TicketEvent, tier: TicketTier) {
-    if (tier.soldOut) return
+    if (!tier.available) return
     setSelectedEvent(event)
     setSelectedTier(tier)
     setQty(1)
@@ -162,6 +213,7 @@ export default function TicketsScreen() {
   }, [screen, paymentId, timedOut, checkPayment])
 
   async function confirmPayment() {
+    if (!selectedEvent || !selectedTier) return
     const msisdn = normalisePhone(phone)
     if (!msisdn) {
       Alert.alert('Hold on', STK_ERRORS.invalid_phone)
@@ -199,6 +251,9 @@ export default function TicketsScreen() {
           'Payment not started',
           STK_ERRORS[errorCode ?? ''] ?? 'Could not reach the payment service. Check your connection and try again.'
         )
+        if (errorCode === 'price_changed' || errorCode === 'sold_out' || errorCode === 'invalid_ticket') {
+          await reloadSelection()
+        }
         return
       }
 
@@ -241,8 +296,34 @@ export default function TicketsScreen() {
   // ── BROWSE ───────────────────────────────────────────────
   if (screen === 'browse') {
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        {EVENTS.map((event) => (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.orange} />
+        }
+      >
+        <TouchableOpacity style={styles.sellBtn} onPress={() => router.push('/(tabs)/sell')}>
+          <Ionicons name="pricetags-outline" size={18} color={colors.orange} />
+          <Text style={styles.sellBtnText}>Sell tickets for your event</Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.stone} />
+        </TouchableOpacity>
+
+        {eventsLoading && (
+          <ActivityIndicator style={styles.listState} color={colors.orange} />
+        )}
+        {!eventsLoading && eventsError && events.length === 0 && (
+          <View style={styles.listState}>
+            <Text style={styles.listStateText}>Couldn’t load events. Pull down to try again.</Text>
+          </View>
+        )}
+        {!eventsLoading && !eventsError && events.length === 0 && (
+          <View style={styles.listState}>
+            <Text style={styles.listStateText}>No events on sale yet.</Text>
+          </View>
+        )}
+
+        {events.map((event) => (
           <View key={event.id} style={styles.eventCard}>
             <View style={styles.eventHeader}>
               <View style={styles.eventHeaderLeft}>
@@ -268,7 +349,10 @@ export default function TicketsScreen() {
                   <Text style={[styles.tierName, tier.soldOut && styles.tierNameSoldOut]}>
                     {tier.name}
                   </Text>
-                  <Text style={styles.tierDesc}>{tier.description}</Text>
+                  {!!tier.description && <Text style={styles.tierDesc}>{tier.description}</Text>}
+                  {tier.available && tier.remaining !== null && tier.remaining <= 20 && (
+                    <Text style={styles.remainingText}>Only {tier.remaining} left</Text>
+                  )}
                   <View style={styles.tierPerks}>
                     {tier.perks.slice(0, 2).map((perk, i) => (
                       <View key={i} style={styles.perkPill}>
@@ -299,6 +383,10 @@ export default function TicketsScreen() {
     )
   }
 
+  // Every screen past browse is reached through selectTicket().
+  if (!selectedEvent || !selectedTier) return null
+  const maxQty = Math.max(1, Math.min(MAX_QUANTITY, selectedTier.remaining ?? MAX_QUANTITY))
+
   // ── CHECKOUT ─────────────────────────────────────────────
   if (screen === 'checkout') {
     return (
@@ -310,14 +398,17 @@ export default function TicketsScreen() {
 
         <Text style={styles.sectionTitle}>Select ticket</Text>
 
-        {selectedEvent.tiers.filter(t => !t.soldOut).map((tier) => (
+        {selectedEvent.tiers.filter(t => t.available).map((tier) => (
           <TouchableOpacity
             key={tier.id}
             style={[
               styles.selectTierCard,
               selectedTier.id === tier.id && styles.selectTierCardActive,
             ]}
-            onPress={() => setSelectedTier(tier)}
+            onPress={() => {
+              setSelectedTier(tier)
+              setQty(q => Math.max(1, Math.min(q, tier.remaining ?? MAX_QUANTITY, MAX_QUANTITY)))
+            }}
           >
             <View style={styles.selectTierLeft}>
               <View style={[
@@ -360,7 +451,7 @@ export default function TicketsScreen() {
               <Text style={styles.qtyBtnText}>−</Text>
             </TouchableOpacity>
             <Text style={styles.qtyNum}>{qty}</Text>
-            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(MAX_QUANTITY, q + 1))}>
+            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(maxQty, q + 1))}>
               <Text style={styles.qtyBtnText}>+</Text>
             </TouchableOpacity>
           </View>
@@ -1055,6 +1146,38 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.white,
+  },
+  sellBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.nightMid,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: colors.nightLight,
+  },
+  sellBtnText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  listState: {
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  listStateText: {
+    fontSize: 13,
+    color: colors.stone,
+    textAlign: 'center',
+  },
+  remainingText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.orange,
   },
   stkNote: {
     textAlign: 'center',

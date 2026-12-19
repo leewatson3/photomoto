@@ -255,6 +255,13 @@ export default function SellScreen() {
             <Text style={styles.meta}>
               {formatEventDate(start)} · {formatEventTime(start)} · {event.venue}
             </Text>
+            {tiers.length > 0 && (
+              <TouchableOpacity style={styles.scanBtn}
+                onPress={() => router.push({ pathname: '/gate/[eventId]', params: { eventId: event.id, name: event.name } })}>
+                <Ionicons name="qr-code-outline" size={16} color={colors.white} />
+                <Text style={styles.scanText}>Scan tickets at the gate</Text>
+              </TouchableOpacity>
+            )}
             {tiers.length === 0 && (
               <Text style={styles.warn}>Add a ticket type: events without one aren’t shown to buyers.</Text>
             )}
@@ -430,5 +437,10 @@ const styles = StyleSheet.create({
     borderTopColor: colors.nightLight,
     paddingTop: 10,
   },
+  scanBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.nightLight, borderRadius: 10, paddingVertical: 10,
+  },
+  scanText: { fontSize: 13, fontWeight: '600', color: colors.white },
   addTierText: { fontSize: 13, fontWeight: '600', color: colors.orange },
 })

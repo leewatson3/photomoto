@@ -109,7 +109,7 @@ export default function ProfileScreen() {
 
         <TouchableOpacity
           style={styles.menuItem}
-          onPress={() => router.push('/(tabs)/explore')}
+          onPress={() => router.push('/my-tickets')}
         >
           <Ionicons name="ticket-outline" size={20} color={colors.orange} />
           <Text style={styles.menuLabel}>My tickets</Text>

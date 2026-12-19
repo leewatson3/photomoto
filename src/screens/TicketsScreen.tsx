@@ -714,7 +714,7 @@ export default function TicketsScreen() {
               color={colors.nightMid}
               backgroundColor={colors.dust}
             />
-            <Text style={styles.qrLabel}>Scan at the gate · also joins you to the photo feed</Text>
+            <Text style={styles.qrLabel}>Scan at the gate · always in Profile → My tickets</Text>
           </View>
         </View>
 

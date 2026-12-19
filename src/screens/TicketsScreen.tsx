@@ -12,6 +12,14 @@ import {
   View
 } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
+import {
+  EVENTS,
+  MAX_QUANTITY,
+  PLATFORM_FEE,
+  ticketTotal,
+  type TicketEvent,
+  type TicketTier,
+} from '../../supabase/functions/_shared/ticket-catalog'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 
@@ -51,7 +59,8 @@ const STK_ERRORS: Record<string, string> = {
   unauthorized: 'Your session has expired. Please log in again.',
   invalid_phone: 'That doesn’t look like a Safaricom number. Use 07XX or 01XX.',
   invalid_amount: 'That amount can’t be paid via M-Pesa.',
-  invalid_ticket: 'Something’s wrong with this ticket selection. Go back and pick it again.',
+  invalid_ticket: 'This ticket isn’t on sale any more. Go back and pick another.',
+  price_changed: 'Ticket prices have changed. Please update the app and try again.',
   stk_failed: 'M-Pesa couldn’t send the prompt to your phone. Try again in a moment.',
   server_error: 'The payment service had a problem. You have not been charged. Try again.',
 }
@@ -66,81 +75,7 @@ async function readFunctionError(error: unknown): Promise<string> {
   return 'network'
 }
 
-type TicketTier = {
-  id: string
-  name: string
-  price: number
-  description: string
-  perks: string[]
-  available: boolean
-  soldOut?: boolean
-}
-
 type Screen = 'browse' | 'checkout' | 'stk' | 'waiting' | 'failed' | 'success'
-
-const EVENTS = [
-  {
-    id: '1',
-    name: 'Blankets & Wine Nairobi',
-    date: 'Sat 29 Mar 2026',
-    venue: 'Ngong Racecourse',
-    time: 'Doors 2:00 PM',
-    status: 'live',
-    tiers: [
-      {
-        id: 't1',
-        name: 'Regular entry',
-        price: 1500,
-        description: 'General access · Food & drink available',
-        perks: ['PhotoMoto feed access', 'Swipe & vote'],
-        available: true,
-      },
-      {
-        id: 't2',
-        name: 'VIP',
-        price: 4500,
-        description: 'VIP lounge · Priority entry · Meet & greet',
-        perks: ['PhotoMoto Pro for the night', 'HD downloads', 'Featured in highlights'],
-        available: true,
-      },
-      {
-        id: 't3',
-        name: 'VVIP Table',
-        price: 18000,
-        description: 'Private table · 6 guests · Open bar',
-        perks: ['Everything in VIP', 'Private table', 'Open bar'],
-        available: false,
-        soldOut: true,
-      },
-    ] as TicketTier[],
-  },
-  {
-    id: '2',
-    name: 'Koroga Festival',
-    date: 'Sun 30 Mar 2026',
-    venue: 'Arboretum Nairobi',
-    time: 'Doors 12:00 PM',
-    status: 'upcoming',
-    tiers: [
-      {
-        id: 't4',
-        name: 'Regular entry',
-        price: 800,
-        description: 'General access',
-        perks: ['PhotoMoto feed access', 'Swipe & vote'],
-        available: true,
-      },
-      {
-        id: 't5',
-        name: 'VIP',
-        price: 2500,
-        description: 'VIP lounge · Priority entry',
-        perks: ['PhotoMoto Pro for the night', 'HD downloads'],
-        available: true,
-      },
-    ] as TicketTier[],
-  },
-]
 
 export default function TicketsScreen() {
   const [screen, setScreen] = useState<Screen>('browse')
@@ -155,9 +90,10 @@ export default function TicketsScreen() {
   const [checking, setChecking] = useState(false)
   const pollStartedAt = useRef(0)
 
-  const total = selectedTier.price * qty + 30
+  // Display only: mpesa-stk computes the amount charged from the same catalog.
+  const total = ticketTotal(selectedTier, qty)
 
-  function selectTicket(event: typeof EVENTS[0], tier: TicketTier) {
+  function selectTicket(event: TicketEvent, tier: TicketTier) {
     if (tier.soldOut) return
     setSelectedEvent(event)
     setSelectedTier(tier)
@@ -424,7 +360,7 @@ export default function TicketsScreen() {
               <Text style={styles.qtyBtnText}>−</Text>
             </TouchableOpacity>
             <Text style={styles.qtyNum}>{qty}</Text>
-            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(10, q + 1))}>
+            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(MAX_QUANTITY, q + 1))}>
               <Text style={styles.qtyBtnText}>+</Text>
             </TouchableOpacity>
           </View>
@@ -433,7 +369,7 @@ export default function TicketsScreen() {
         <View style={styles.totalRow}>
           <View>
             <Text style={styles.totalLabel}>Total to pay</Text>
-            <Text style={styles.totalFee}>Incl. KES 30 platform fee</Text>
+            <Text style={styles.totalFee}>Incl. KES {PLATFORM_FEE} platform fee</Text>
           </View>
           <Text style={styles.totalAmount}>KES {total.toLocaleString()}</Text>
         </View>

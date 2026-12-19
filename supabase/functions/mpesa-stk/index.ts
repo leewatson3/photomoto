@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { findPurchasableTier, MAX_QUANTITY, ticketTotal } from '../_shared/ticket-catalog.ts'
 
 const CONSUMER_KEY = Deno.env.get('MPESA_CONSUMER_KEY') ?? ''
 const CONSUMER_SECRET = Deno.env.get('MPESA_CONSUMER_SECRET') ?? ''
@@ -39,23 +40,21 @@ function callbackUrlWithToken(): string {
   return url.toString()
 }
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+// Daraja allows at most 12 characters in AccountReference.
+const REFERENCE_PATTERN = /^[A-Za-z0-9-]{1,12}$/
 
-// Optional ticket details. Older app builds don't send them; when present
-// they must be well-formed.
-function parseTicketDetails(body: Record<string, unknown>):
-  | { eventId: string | null; tierId: string | null; quantity: number }
+// Resolves what is being bought from the shared catalog. The client says
+// which ticket and how many; the price always comes from here.
+function resolveTicket(body: Record<string, unknown>):
+  | { eventId: string; tierId: string; quantity: number; amount: number }
   | null {
   const { eventId, tierId, quantity } = body
-  if (eventId !== undefined && (typeof eventId !== 'string' || !ID_PATTERN.test(eventId))) return null
-  if (tierId !== undefined && (typeof tierId !== 'string' || !ID_PATTERN.test(tierId))) return null
-  const qty = quantity === undefined ? 1 : Number(quantity)
-  if (!Number.isInteger(qty) || qty < 1 || qty > 10) return null
-  return {
-    eventId: (eventId as string | undefined) ?? null,
-    tierId: (tierId as string | undefined) ?? null,
-    quantity: qty,
-  }
+  if (typeof eventId !== 'string' || typeof tierId !== 'string') return null
+  const qty = Number(quantity)
+  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QUANTITY) return null
+  const tier = findPurchasableTier(eventId, tierId)
+  if (!tier) return null
+  return { eventId, tierId, quantity: qty, amount: ticketTotal(tier, qty) }
 }
 
 async function getAccessToken(): Promise<string> {
@@ -111,17 +110,22 @@ serve(async (req) => {
     if (!body) return jsonResponse({ error: 'invalid_json' }, 400)
 
     const { phone, amount, reference } = body
-    if (typeof phone !== 'string' || typeof reference !== 'string') {
+    if (typeof phone !== 'string' || typeof reference !== 'string' || !REFERENCE_PATTERN.test(reference)) {
       return jsonResponse({ error: 'invalid_input' }, 400)
-    }
-    const numericAmount = Number(amount)
-    if (!Number.isFinite(numericAmount) || numericAmount < 1 || numericAmount > 150000) {
-      return jsonResponse({ error: 'invalid_amount' }, 400)
     }
     const formattedPhone = formatPhone(phone)
     if (!formattedPhone) return jsonResponse({ error: 'invalid_phone' }, 400)
-    const ticket = parseTicketDetails(body)
+    const ticket = resolveTicket(body)
     if (!ticket) return jsonResponse({ error: 'invalid_ticket' }, 400)
+
+    // The client's amount is only what it showed the user. Charge the catalog
+    // price; if they differ (stale app or tampering), refuse rather than bill
+    // a figure the user never saw.
+    if (Number(amount) !== ticket.amount) {
+      console.warn('price_mismatch', { reference, sent: amount, expected: ticket.amount })
+      return jsonResponse({ error: 'price_changed', amount: ticket.amount }, 409)
+    }
+    if (ticket.amount > 150000) return jsonResponse({ error: 'invalid_amount' }, 400)
 
     // 3. Idempotency: insert payment row first, fail loudly on duplicate reference
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE)
@@ -131,7 +135,7 @@ serve(async (req) => {
         user_id: user.id,
         reference,
         phone: formattedPhone,
-        amount: Math.ceil(numericAmount),
+        amount: ticket.amount,
         status: 'pending',
         event_id: ticket.eventId,
         tier_id: ticket.tierId,
@@ -167,7 +171,7 @@ serve(async (req) => {
           Password: password,
           Timestamp: timestamp,
           TransactionType: 'CustomerPayBillOnline',
-          Amount: Math.ceil(numericAmount),
+          Amount: ticket.amount,
           PartyA: formattedPhone,
           PartyB: SHORTCODE,
           PhoneNumber: formattedPhone,

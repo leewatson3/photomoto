@@ -13,6 +13,7 @@ import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
 import { supabase } from '../lib/supabase'
 import { formatClock } from '../lib/time'
 import colors from '../theme/colors'
+import { AVATAR_TONES } from '../theme/tokens'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 
@@ -26,7 +27,7 @@ type Photo = {
   created_at: string
 }
 
-const AVATAR_COLORS = ['#D85A30', '#1D9E75', '#534AB7', '#BA7517', '#993C1D', '#0F6E56']
+const AVATAR_COLORS = AVATAR_TONES
 const RANK_COLORS = ['#D4AF37', '#A8A9AD', '#CD7F32', '#5F5E5A', '#5F5E5A', '#5F5E5A']
 const RANK_LABELS = ['1st', '2nd', '3rd', '4th', '5th', '6th']
 
@@ -113,7 +114,7 @@ export default function HighlightsScreen() {
   if (loading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.accent} />
         <Text style={styles.loadingText}>Loading top shotis...</Text>
       </View>
     )
@@ -168,7 +169,7 @@ export default function HighlightsScreen() {
                 <Text style={styles.gridRankText}>{RANK_LABELS[i] ?? `${i + 1}`}</Text>
               </View>
               <View style={styles.gridVotes}>
-                <Ionicons name="flame" size={10} color={colors.orange} />
+                <Ionicons name="flame" size={10} color={colors.accent} />
                 <Text style={styles.gridVotesText}>{Math.max(10 - i * 1, 1) * 47}</Text>
               </View>
             </TouchableOpacity>
@@ -260,7 +261,7 @@ export default function HighlightsScreen() {
         <View style={styles.voteBarWrap}>
           <View style={styles.voteBarTop}>
             <View style={styles.voteBarLeft}>
-              <Ionicons name="flame" size={15} color={colors.orange} />
+              <Ionicons name="flame" size={15} color={colors.accent} />
               <Text style={styles.voteCount}>{votes.toLocaleString()}</Text>
               <Text style={styles.voteLabel}> Moto votes</Text>
             </View>
@@ -363,7 +364,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   viewToggle: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -480,7 +481,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   reelEventPill: {
-    backgroundColor: 'rgba(216,90,48,0.85)',
+    backgroundColor: 'rgba(91,104,242,0.85)',
     borderRadius: 99,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -575,7 +576,7 @@ const styles = StyleSheet.create({
   votePct: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   voteTrack: {
     height: 3,
@@ -585,7 +586,7 @@ const styles = StyleSheet.create({
   },
   voteFill: {
     height: '100%',
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
   },
   shooterRow: {

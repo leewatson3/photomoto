@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
     borderColor: colors.nightLight,
   },
   authBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: 'center',

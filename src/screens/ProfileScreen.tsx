@@ -57,7 +57,7 @@ export default function ProfileScreen() {
   if (loading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     )
   }
@@ -111,7 +111,7 @@ export default function ProfileScreen() {
           style={styles.menuItem}
           onPress={() => router.push('/my-tickets')}
         >
-          <Ionicons name="ticket-outline" size={20} color={colors.orange} />
+          <Ionicons name="ticket-outline" size={20} color={colors.accent} />
           <Text style={styles.menuLabel}>My tickets</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.stone} />
         </TouchableOpacity>
@@ -120,7 +120,7 @@ export default function ProfileScreen() {
           style={styles.menuItem}
           onPress={() => router.push('/')}
         >
-          <Ionicons name="images-outline" size={20} color={colors.orange} />
+          <Ionicons name="images-outline" size={20} color={colors.accent} />
           <Text style={styles.menuLabel}>My shotis</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.stone} />
         </TouchableOpacity>
@@ -129,7 +129,7 @@ export default function ProfileScreen() {
           style={styles.menuItem}
           onPress={() => router.push('/(tabs)/johnte')}
         >
-          <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.orange} />
+          <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.accent} />
           <Text style={styles.menuLabel}>Chat with Johnte</Text>
           <View style={styles.aiBadge}>
             <Text style={styles.aiBadgeText}>AI</Text>
@@ -138,7 +138,7 @@ export default function ProfileScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.menuItem}>
-          <Ionicons name="star-outline" size={20} color={colors.orange} />
+          <Ionicons name="star-outline" size={20} color={colors.accent} />
           <Text style={styles.menuLabel}>Upgrade to Pro</Text>
           <View style={styles.proBadge}>
             <Text style={styles.proBadgeText}>KES 500/mo</Text>
@@ -147,7 +147,7 @@ export default function ProfileScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.menuItem}>
-          <Ionicons name="settings-outline" size={20} color={colors.orange} />
+          <Ionicons name="settings-outline" size={20} color={colors.accent} />
           <Text style={styles.menuLabel}>Settings</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.stone} />
         </TouchableOpacity>
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
   statVal: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
   },
   statLbl: {
     fontSize: 12,
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   aiBadge: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   proBadge: {
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(91,104,242,0.2)',
     borderRadius: 99,
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
   proBadgeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   version: {
     textAlign: 'center',

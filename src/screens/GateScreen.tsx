@@ -109,7 +109,7 @@ export default function GateScreen() {
   if (!permission.granted) {
     return (
       <View style={[styles.container, styles.center, { padding: 32 }]}>
-        <Ionicons name="qr-code-outline" size={56} color={colors.orange} />
+        <Ionicons name="qr-code-outline" size={56} color={colors.accent} />
         <Text style={styles.permTitle}>Camera needed to scan tickets</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={requestPermission}>
           <Text style={styles.primaryText}>Allow camera</Text>
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   resultDetail: { fontSize: 18, color: colors.white, marginTop: 10, textAlign: 'center' },
   resultHint: { position: 'absolute', bottom: 48, fontSize: 14, color: 'rgba(255,255,255,0.85)' },
   permTitle: { fontSize: 18, fontWeight: '700', color: colors.white, marginVertical: 16, textAlign: 'center' },
-  primaryBtn: { backgroundColor: colors.orange, borderRadius: 12, paddingVertical: 13, paddingHorizontal: 28 },
+  primaryBtn: { backgroundColor: colors.accent, borderRadius: 12, paddingVertical: 13, paddingHorizontal: 28 },
   primaryText: { color: colors.white, fontWeight: '700', fontSize: 15 },
   link: { color: colors.stone, fontSize: 14 },
 })

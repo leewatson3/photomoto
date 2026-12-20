@@ -192,7 +192,7 @@ export default function SellScreen() {
   if (loading) {
     return (
       <View style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     )
   }
@@ -200,7 +200,7 @@ export default function SellScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <TouchableOpacity style={styles.backRow} onPress={() => router.back()}>
-        <Ionicons name="chevron-back" size={20} color={colors.orange} />
+        <Ionicons name="chevron-back" size={20} color={colors.accent} />
         <Text style={styles.backText}>Back to events</Text>
       </TouchableOpacity>
 
@@ -334,7 +334,7 @@ export default function SellScreen() {
             ) : (
               <TouchableOpacity style={styles.addTier}
                 onPress={() => { setTierFormFor(event.id); setTierForm(EMPTY_TIER) }}>
-                <Ionicons name="add" size={16} color={colors.orange} />
+                <Ionicons name="add" size={16} color={colors.accent} />
                 <Text style={styles.addTierText}>Add ticket type</Text>
               </TouchableOpacity>
             )}
@@ -375,14 +375,14 @@ const styles = StyleSheet.create({
   center: { justifyContent: 'center', alignItems: 'center' },
   content: { padding: 16, paddingBottom: 40 },
   backRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 4 },
-  backText: { fontSize: 14, color: colors.orange },
+  backText: { fontSize: 14, color: colors.accent },
   title: { fontSize: 20, fontWeight: 'bold', color: colors.white, marginBottom: 6 },
   sub: { fontSize: 13, color: colors.stone, lineHeight: 19, marginBottom: 16 },
   empty: { fontSize: 13, color: colors.stone, textAlign: 'center', marginTop: 24 },
   card: { backgroundColor: colors.nightMid, borderRadius: 16, padding: 14, marginTop: 16, gap: 8 },
   cardTitle: { fontSize: 16, fontWeight: '600', color: colors.white },
   meta: { fontSize: 12, color: colors.stone },
-  warn: { fontSize: 12, color: colors.orange },
+  warn: { fontSize: 12, color: colors.accent },
   row: { flexDirection: 'row', gap: 10 },
   flex: { flex: 1 },
   field: { gap: 4 },
@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.white,
   },
-  primaryBtn: { backgroundColor: colors.orange, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
+  primaryBtn: { backgroundColor: colors.accent, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   primaryBtnText: { fontSize: 14, fontWeight: '600', color: colors.white },
   secondaryBtn: {
     borderRadius: 12,
@@ -424,9 +424,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 15,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
-  smallBtn: { backgroundColor: colors.orange, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
+  smallBtn: { backgroundColor: colors.accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   tierForm: { borderTopWidth: 0.5, borderTopColor: colors.nightLight, paddingTop: 10, gap: 8 },
   formTitle: { fontSize: 13, fontWeight: '600', color: colors.white },
   addTier: {
@@ -442,5 +442,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.nightLight, borderRadius: 10, paddingVertical: 10,
   },
   scanText: { fontSize: 13, fontWeight: '600', color: colors.white },
-  addTierText: { fontSize: 13, fontWeight: '600', color: colors.orange },
+  addTierText: { fontSize: 13, fontWeight: '600', color: colors.accent },
 })

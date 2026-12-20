@@ -301,17 +301,17 @@ export default function TicketsScreen() {
         style={styles.container}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.orange} />
+          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
         }
       >
         <TouchableOpacity style={styles.sellBtn} onPress={() => router.push('/(tabs)/sell')}>
-          <Ionicons name="pricetags-outline" size={18} color={colors.orange} />
+          <Ionicons name="pricetags-outline" size={18} color={colors.accent} />
           <Text style={styles.sellBtnText}>Sell tickets for your event</Text>
           <Ionicons name="chevron-forward" size={18} color={colors.stone} />
         </TouchableOpacity>
 
         {eventsLoading && (
-          <ActivityIndicator style={styles.listState} color={colors.orange} />
+          <ActivityIndicator style={styles.listState} color={colors.accent} />
         )}
         {!eventsLoading && eventsError && events.length === 0 && (
           <View style={styles.listState}>
@@ -393,7 +393,7 @@ export default function TicketsScreen() {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <TouchableOpacity style={styles.backRow} onPress={() => setScreen('browse')}>
-          <Ionicons name="chevron-back" size={20} color={colors.orange} />
+          <Ionicons name="chevron-back" size={20} color={colors.accent} />
           <Text style={styles.backText}>Back to events</Text>
         </TouchableOpacity>
 
@@ -487,7 +487,7 @@ export default function TicketsScreen() {
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.content}>
           <TouchableOpacity style={styles.backRow} onPress={() => setScreen('checkout')}>
-            <Ionicons name="chevron-back" size={20} color={colors.orange} />
+            <Ionicons name="chevron-back" size={20} color={colors.accent} />
             <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
 
@@ -630,7 +630,7 @@ export default function TicketsScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.stkTop}>
             <View style={[styles.stkIcon, styles.failIcon]}>
-              <Ionicons name="close" size={32} color={colors.orange} />
+              <Ionicons name="close" size={32} color={colors.accent} />
             </View>
             <Text style={styles.stkTitle}>
               {cancelled ? 'Payment cancelled' : 'Payment didn’t go through'}
@@ -747,17 +747,19 @@ const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 14,
-    color: colors.orange,
+    color: colors.accent,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: 'bold',
     color: colors.white,
     marginBottom: 14,
   },
   eventCard: {
     backgroundColor: colors.nightMid,
-    borderRadius: 16,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
     overflow: 'hidden',
     marginBottom: 16,
   },
@@ -773,7 +775,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(255,90,54,0.16)',
     borderRadius: 99,
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -789,11 +791,11 @@ const styles = StyleSheet.create({
   liveText: {
     fontSize: 10,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.live,
     letterSpacing: 1,
   },
   eventName: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '600',
     color: colors.white,
   },
@@ -842,14 +844,14 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   perkPillActive: {
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(91,104,242,0.2)',
   },
   perkText: {
     fontSize: 10,
     color: colors.stone,
   },
   perkTextActive: {
-    color: colors.orange,
+    color: colors.accent,
   },
   tierRight: {
     alignItems: 'flex-end',
@@ -858,10 +860,10 @@ const styles = StyleSheet.create({
   tierPrice: {
     fontSize: 14,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   buyBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 6,
@@ -894,8 +896,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   selectTierCardActive: {
-    borderColor: colors.orange,
-    backgroundColor: 'rgba(216,90,48,0.08)',
+    borderColor: colors.accent,
+    backgroundColor: 'rgba(91,104,242,0.08)',
   },
   selectTierLeft: {
     flexDirection: 'row',
@@ -914,13 +916,13 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   radioOuterActive: {
-    borderColor: colors.orange,
+    borderColor: colors.accent,
   },
   radioInner: {
     width: 10,
     height: 10,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
   },
   selectTierInfo: {
     flex: 1,
@@ -942,7 +944,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   selectTierPriceActive: {
-    color: colors.orange,
+    color: colors.accent,
   },
   qtyRow: {
     flexDirection: 'row',
@@ -975,7 +977,7 @@ const styles = StyleSheet.create({
   },
   qtyBtnText: {
     fontSize: 18,
-    color: colors.orange,
+    color: colors.accent,
     fontWeight: '500',
   },
   qtyNum: {
@@ -1136,7 +1138,7 @@ const styles = StyleSheet.create({
   summaryTotalVal: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
   },
   stkBtn: {
     backgroundColor: colors.green,
@@ -1183,7 +1185,7 @@ const styles = StyleSheet.create({
   remainingText: {
     fontSize: 11,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   stkNote: {
     textAlign: 'center',
@@ -1210,7 +1212,7 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   failIcon: {
-    backgroundColor: 'rgba(216,90,48,0.15)',
+    backgroundColor: 'rgba(91,104,242,0.15)',
   },
   secondaryBtn: {
     borderRadius: 14,
@@ -1234,7 +1236,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -1256,7 +1258,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   ticketCardTop: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     padding: 18,
     gap: 4,
   },
@@ -1327,7 +1329,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   openAppBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: 'center',

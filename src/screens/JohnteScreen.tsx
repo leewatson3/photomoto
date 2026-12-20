@@ -225,7 +225,7 @@ export default function JohnteScreen() {
             style={styles.quickReply}
             onPress={() => sendMessage(q.label)}
           >
-            <Ionicons name={q.icon} size={14} color={colors.orange} />
+            <Ionicons name={q.icon} size={14} color={colors.accent} />
             <Text style={styles.quickReplyText}>{q.label}</Text>
           </TouchableOpacity>
         ))}
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
     width: 200,
     height: 200,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     opacity: 0.06,
     top: -60,
   },
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     height: 68,
     borderRadius: 99,
     borderWidth: 2,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -389,7 +389,7 @@ const styles = StyleSheet.create({
     borderColor: colors.nightLight,
   },
   bubbleUser: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderBottomRightRadius: 4,
   },
   bubbleTyping: {
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },

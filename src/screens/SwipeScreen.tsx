@@ -13,6 +13,7 @@ import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
 import { supabase } from '../lib/supabase'
 import { formatClock } from '../lib/time'
 import colors from '../theme/colors'
+import { AVATAR_TONES } from '../theme/tokens'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_THRESHOLD = 120
@@ -29,7 +30,7 @@ type Photo = {
   created_at: string
 }
 
-const AVATAR_COLORS = ['#D85A30', '#1D9E75', '#534AB7', '#BA7517', '#993C1D']
+const AVATAR_COLORS = AVATAR_TONES
 
 export default function SwipeScreen() {
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -160,7 +161,7 @@ export default function SwipeScreen() {
   if (loading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.accent} />
         <Text style={styles.loadingText}>Loading shotis...</Text>
       </View>
     )
@@ -175,7 +176,7 @@ export default function SwipeScreen() {
         </View>
 
         <View style={styles.finishedWrap}>
-          <Ionicons name="flame" size={64} color={colors.orange} style={styles.finishedIcon} />
+          <Ionicons name="flame" size={64} color={colors.accent} style={styles.finishedIcon} />
           <Text style={styles.finishedTitle}>Reviewed!</Text>
           <Text style={styles.finishedSub}>You went through all the shotis</Text>
 
@@ -354,7 +355,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
   },
   progressText: {
@@ -399,7 +400,7 @@ const styles = StyleSheet.create({
   },
   stampFire: {
     left: 20,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     transform: [{ rotate: '-15deg' }],
   },
   stampNope: {
@@ -410,7 +411,7 @@ const styles = StyleSheet.create({
   stampText: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
     letterSpacing: 2,
   },
   stampTextNope: {
@@ -477,7 +478,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -517,7 +518,7 @@ const styles = StyleSheet.create({
   resultVal: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
   },
   resultLbl: {
     fontSize: 12,

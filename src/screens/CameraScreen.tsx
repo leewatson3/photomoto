@@ -219,7 +219,7 @@ export default function CameraScreen() {
           {/* Header */}
           <View style={styles.previewHeader}>
             <TouchableOpacity style={styles.previewBackBtn} onPress={() => setScreen('camera')}>
-              <Ionicons name="chevron-back" size={18} color={colors.orange} />
+              <Ionicons name="chevron-back" size={18} color={colors.accent} />
               <Text style={styles.previewBack}>Retake</Text>
             </TouchableOpacity>
             <Text style={styles.previewTitle}>Post shoti</Text>
@@ -410,7 +410,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   permissionBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingHorizontal: 28,
     paddingVertical: 14,
@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'center',
-    backgroundColor: 'rgba(216,90,48,0.85)',
+    backgroundColor: 'rgba(91,104,242,0.85)',
     borderRadius: 99,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -489,14 +489,14 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
   },
   corner: {
     position: 'absolute',
     width: 24,
     height: 24,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     borderWidth: 2,
   },
   cornerTL: {
@@ -565,7 +565,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.white,
     borderBottomWidth: 2,
-    borderBottomColor: colors.orange,
+    borderBottomColor: colors.accent,
     paddingBottom: 2,
   },
   modeTabInactive: {
@@ -653,7 +653,7 @@ const styles = StyleSheet.create({
   },
   previewBack: {
     fontSize: 16,
-    color: colors.orange,
+    color: colors.accent,
   },
   previewTitle: {
     fontSize: 16,
@@ -676,7 +676,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(91,104,242,0.2)',
     borderRadius: 99,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
   previewEventText: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   captionInput: {
     backgroundColor: colors.nightMid,
@@ -702,7 +702,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   postBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: 'center',

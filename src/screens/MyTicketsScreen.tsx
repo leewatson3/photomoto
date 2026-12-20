@@ -86,14 +86,14 @@ export default function MyTicketsScreen() {
       </View>
 
       {tickets === null && !failed ? (
-        <ActivityIndicator color={colors.orange} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
           data={tickets ?? []}
           keyExtractor={(t) => t.reference}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} tintColor={colors.orange}
+            <RefreshControl refreshing={refreshing} tintColor={colors.accent}
               onRefresh={() => { setRefreshing(true); load().finally(() => setRefreshing(false)) }} />
           }
           ListEmptyComponent={
@@ -165,6 +165,6 @@ const styles = StyleSheet.create({
   status: { fontSize: 13, color: colors.stone, fontWeight: '600' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingTop: 80 },
   emptyText: { color: colors.stone, fontSize: 15, textAlign: 'center' },
-  primaryBtn: { backgroundColor: colors.orange, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 24 },
+  primaryBtn: { backgroundColor: colors.accent, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 24 },
   primaryText: { color: colors.white, fontWeight: '700' },
 })

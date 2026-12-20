@@ -14,6 +14,7 @@ export default function PhotoImage({
   style,
   iconSize = 48,
   backgroundColor = colors.nightMid,
+  onAspect,
 }: {
   uri: string | null | undefined
   // Pass the post id when used inside a list so recycled rows don't flash
@@ -22,6 +23,8 @@ export default function PhotoImage({
   style?: StyleProp<ViewStyle>
   iconSize?: number
   backgroundColor?: string
+  // Reports the photo's width / height once it loads, so a frame can match it.
+  onAspect?: (aspect: number) => void
 }) {
   const [failedUri, setFailedUri] = useState<string | null>(null)
   const showImage = !!uri && failedUri !== uri
@@ -37,6 +40,10 @@ export default function PhotoImage({
           transition={150}
           recyclingKey={recyclingKey}
           onError={() => setFailedUri(uri)}
+          onLoad={onAspect ? (e) => {
+            const { width, height } = e.source
+            if (width > 0 && height > 0) onAspect(width / height)
+          } : undefined}
           accessibilityIgnoresInvertColors
         />
       ) : (

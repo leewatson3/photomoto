@@ -89,7 +89,7 @@ alter table public.events
     or (latitude between -90 and 90 and longitude between -180 and 180)
   );
 
-create index events_category_idx on public.events using btree (category);
+create index if not exists events_category_idx on public.events using btree (category);
 
 -- ── Membership ───────────────────────────────────────────────────────────
 -- The organizer, or anyone holding a paid ticket. Used by chat and the
@@ -241,8 +241,8 @@ alter table public.photos
     foreign key (event_id) references public.events (id) on delete set null,
   add constraint photos_caption_check check (caption is null or char_length(caption) <= 500);
 
-create index photos_event_id_idx on public.photos using btree (event_id);
-create index photos_created_at_idx on public.photos using btree (created_at desc);
+create index if not exists photos_event_id_idx on public.photos using btree (event_id);
+create index if not exists photos_created_at_idx on public.photos using btree (created_at desc);
 
 drop policy if exists "allow_delete" on public.photos;
 drop policy if exists "allow_insert" on public.photos;
@@ -320,7 +320,7 @@ create table public.photo_votes (
   constraint photo_votes_vote_check check (vote in ('moto', 'skip'))
 );
 
-create index photo_votes_moto_idx on public.photo_votes using btree (photo_id) where vote = 'moto';
+create index if not exists photo_votes_moto_idx on public.photo_votes using btree (photo_id) where vote = 'moto';
 
 alter table public.photo_votes enable row level security;
 
@@ -415,7 +415,7 @@ create table public.event_messages (
   constraint event_messages_body_check check (char_length(btrim(body)) between 1 and 1000)
 );
 
-create index event_messages_event_created_idx on public.event_messages using btree (event_id, created_at desc);
+create index if not exists event_messages_event_created_idx on public.event_messages using btree (event_id, created_at desc);
 
 alter table public.event_messages enable row level security;
 
@@ -455,7 +455,7 @@ create table public.event_announcements (
   constraint event_announcements_body_check check (char_length(btrim(body)) between 1 and 500)
 );
 
-create index event_announcements_event_created_idx on public.event_announcements using btree (event_id, created_at desc);
+create index if not exists event_announcements_event_created_idx on public.event_announcements using btree (event_id, created_at desc);
 
 alter table public.event_announcements enable row level security;
 
@@ -519,7 +519,7 @@ create table public.dm_threads (
   constraint dm_threads_user_b_fkey foreign key (user_b) references auth.users (id) on delete cascade
 );
 
-create index dm_threads_user_b_idx on public.dm_threads using btree (user_b);
+create index if not exists dm_threads_user_b_idx on public.dm_threads using btree (user_b);
 
 create table public.dm_messages (
   id          uuid        not null default gen_random_uuid(),
@@ -534,7 +534,7 @@ create table public.dm_messages (
   constraint dm_messages_body_check check (char_length(btrim(body)) between 1 and 2000)
 );
 
-create index dm_messages_thread_created_idx on public.dm_messages using btree (thread_id, created_at desc);
+create index if not exists dm_messages_thread_created_idx on public.dm_messages using btree (thread_id, created_at desc);
 
 alter table public.dm_threads enable row level security;
 alter table public.dm_messages enable row level security;

@@ -1,4 +1,6 @@
+import { Ionicons } from '@expo/vector-icons'
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera'
+import { Image } from 'expo-image'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -45,7 +47,7 @@ export default function CameraScreen() {
     return (
       <View style={styles.permissionScreen}>
         <Text style={styles.permissionText}>
-          PhotoMoto needs camera access to take shotis 📸
+          PhotoMoto needs camera access to take shotis.
         </Text>
         <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission}>
           <Text style={styles.permissionBtnText}>Allow Camera</Text>
@@ -62,7 +64,7 @@ export default function CameraScreen() {
         setPhotoUri(photo.uri)
         setScreen('preview')
       }
-    } catch (e) {
+    } catch {
       Alert.alert('Error', 'Could not take photo.')
     }
   }
@@ -95,7 +97,7 @@ export default function CameraScreen() {
     cameraRef.current.stopRecording()
     setIsRecording(false)
     setTimer(VIDEO_DURATION)
-    Alert.alert('Video saved! 🔥', `${VIDEO_DURATION}s boomerang captured.`)
+    Alert.alert('Video saved', `${VIDEO_DURATION}s boomerang captured.`)
   }
 
   function handleShutter() {
@@ -131,10 +133,9 @@ export default function CameraScreen() {
         { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
       )
 
-      // Convert to blob
+      // Read the resized file straight into a buffer for upload.
       const response = await fetch(manipulated.uri)
-      const blob = await response.blob()
-      const arrayBuffer = await new Response(blob).arrayBuffer()
+      const arrayBuffer = await response.arrayBuffer()
 
       // Upload to Supabase Storage
       const fileName = `${user.id}/${Date.now()}.jpg`
@@ -184,7 +185,7 @@ export default function CameraScreen() {
       }
 
       // Success
-      Alert.alert('Shoti posted! 🔥', 'Your photo is now live in the feed.')
+      Alert.alert('Shoti posted', 'Your photo is now live in the feed.')
       setCaption('')
       setPhotoUri(null)
       setScreen('camera')
@@ -217,19 +218,22 @@ export default function CameraScreen() {
 
           {/* Header */}
           <View style={styles.previewHeader}>
-            <TouchableOpacity onPress={() => setScreen('camera')}>
-              <Text style={styles.previewBack}>‹ Retake</Text>
+            <TouchableOpacity style={styles.previewBackBtn} onPress={() => setScreen('camera')}>
+              <Ionicons name="chevron-back" size={18} color={colors.accent} />
+              <Text style={styles.previewBack}>Retake</Text>
             </TouchableOpacity>
             <Text style={styles.previewTitle}>Post shoti</Text>
-            <View style={{ width: 60 }} />
+            <View style={{ width: 80 }} />
           </View>
 
           {/* Photo preview */}
           <View style={styles.previewImageWrap}>
-            <View style={styles.previewImagePlaceholder}>
-              <Text style={styles.previewImageEmoji}>📸</Text>
-              <Text style={styles.previewImageText}>Photo ready to post</Text>
-            </View>
+            <Image
+              source={{ uri: photoUri }}
+              style={styles.previewImage}
+              contentFit="cover"
+              accessibilityLabel="Photo ready to post"
+            />
           </View>
 
           {/* Event pill */}
@@ -258,7 +262,7 @@ export default function CameraScreen() {
             disabled={uploading}
           >
             <Text style={styles.postBtnText}>
-              {uploading ? 'Posting...' : 'Post to event 🔥'}
+              {uploading ? 'Posting...' : 'Post to event'}
             </Text>
           </TouchableOpacity>
 
@@ -353,7 +357,7 @@ export default function CameraScreen() {
         <View style={styles.shutterRow}>
 
           <View style={styles.thumbnail}>
-            <Text style={styles.thumbnailText}>🖼️</Text>
+            <Ionicons name="images-outline" size={22} color={colors.white} />
           </View>
 
           <TouchableOpacity
@@ -371,7 +375,7 @@ export default function CameraScreen() {
             style={[styles.flipBtn, isRecording && styles.flipBtnDisabled]}
             onPress={() => !isRecording && flipCamera()}
           >
-            <Text style={styles.flipText}>🔄</Text>
+            <Ionicons name="camera-reverse-outline" size={24} color={colors.white} />
           </TouchableOpacity>
 
         </View>
@@ -406,7 +410,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   permissionBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingHorizontal: 28,
     paddingVertical: 14,
@@ -434,7 +438,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'center',
-    backgroundColor: 'rgba(216,90,48,0.85)',
+    backgroundColor: 'rgba(232,64,123,0.85)',
     borderRadius: 99,
     paddingHorizontal: 14,
     paddingVertical: 6,
@@ -485,14 +489,14 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
   },
   corner: {
     position: 'absolute',
     width: 24,
     height: 24,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     borderWidth: 2,
   },
   cornerTL: {
@@ -561,7 +565,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.white,
     borderBottomWidth: 2,
-    borderBottomColor: colors.orange,
+    borderBottomColor: colors.accent,
     paddingBottom: 2,
   },
   modeTabInactive: {
@@ -581,9 +585,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#333',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  thumbnailText: {
-    fontSize: 22,
   },
   shutterBtn: {
     width: 72,
@@ -623,9 +624,6 @@ const styles = StyleSheet.create({
   flipBtnDisabled: {
     opacity: 0.3,
   },
-  flipText: {
-    fontSize: 20,
-  },
   videoHint: {
     textAlign: 'center',
     fontSize: 11,
@@ -648,10 +646,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0.5,
     borderBottomColor: colors.nightLight,
   },
+  previewBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 80,
+  },
   previewBack: {
     fontSize: 16,
-    color: colors.orange,
-    width: 60,
+    color: colors.accent,
   },
   previewTitle: {
     fontSize: 16,
@@ -661,20 +663,10 @@ const styles = StyleSheet.create({
   previewImageWrap: {
     margin: 18,
   },
-  previewImagePlaceholder: {
+  previewImage: {
     height: 300,
     backgroundColor: colors.nightMid,
     borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  previewImageEmoji: {
-    fontSize: 48,
-  },
-  previewImageText: {
-    fontSize: 14,
-    color: colors.stone,
   },
   previewEventRow: {
     paddingHorizontal: 18,
@@ -684,7 +676,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(232,64,123,0.2)',
     borderRadius: 99,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -693,7 +685,7 @@ const styles = StyleSheet.create({
   previewEventText: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   captionInput: {
     backgroundColor: colors.nightMid,
@@ -710,7 +702,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   postBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: 'center',

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons'
 import { useEffect, useRef, useState } from 'react'
 import {
     ActivityIndicator,
@@ -8,23 +9,28 @@ import {
     TouchableOpacity,
     View
 } from 'react-native'
+import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
 import { supabase } from '../lib/supabase'
+import { formatClock } from '../lib/time'
 import colors from '../theme/colors'
+import { AVATAR_TONES } from '../theme/tokens'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 const SWIPE_THRESHOLD = 120
+// Cards per review session.
+const REVIEW_LIMIT = 50
 
 type Photo = {
   id: string
   user_name: string
   initials: string
-  caption: string
+  caption: string | null
   event_name: string
-  image_url: string
+  image_url: string | null
   created_at: string
 }
 
-const AVATAR_COLORS = ['#D85A30', '#1D9E75', '#534AB7', '#BA7517', '#993C1D']
+const AVATAR_COLORS = AVATAR_TONES
 
 export default function SwipeScreen() {
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -41,13 +47,22 @@ export default function SwipeScreen() {
     fetchPhotos()
   }, [])
 
+  // Have the next two cards' photos downloaded before they are swiped to.
+  useEffect(() => {
+    prefetchPhotos([photos[index + 1]?.image_url, photos[index + 2]?.image_url])
+  }, [index, photos])
+
   async function fetchPhotos() {
     const { data, error } = await supabase
       .from('photos')
-      .select('*')
+      .select('id, user_name, initials, caption, event_name, image_url, created_at')
       .order('created_at', { ascending: false })
+      .limit(REVIEW_LIMIT)
 
-    if (!error && data) setPhotos(data)
+    if (!error && data) {
+      setPhotos(data)
+      prefetchPhotos([data[0]?.image_url])
+    }
     setLoading(false)
   }
 
@@ -69,9 +84,11 @@ export default function SwipeScreen() {
   })
 
   function resetPosition() {
+    // Native driver: the card only moves and rotates, so the animation can
+    // run on the UI thread.
     Animated.spring(position, {
       toValue: { x: 0, y: 0 },
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start()
     swipeStamp.setValue(0)
   }
@@ -80,7 +97,7 @@ export default function SwipeScreen() {
     Animated.timing(position, {
       toValue: { x: SCREEN_WIDTH + 100, y: 0 },
       duration: 300,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start(() => nextCard('fire'))
   }
 
@@ -88,7 +105,7 @@ export default function SwipeScreen() {
     Animated.timing(position, {
       toValue: { x: -SCREEN_WIDTH - 100, y: 0 },
       duration: 300,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start(() => nextCard('skip'))
   }
 
@@ -144,7 +161,7 @@ export default function SwipeScreen() {
   if (loading) {
     return (
       <View style={styles.loadingWrap}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.accent} />
         <Text style={styles.loadingText}>Loading shotis...</Text>
       </View>
     )
@@ -159,7 +176,7 @@ export default function SwipeScreen() {
         </View>
 
         <View style={styles.finishedWrap}>
-          <Text style={styles.finishedEmoji}>🔥</Text>
+          <Ionicons name="flame" size={64} color={colors.accent} style={styles.finishedIcon} />
           <Text style={styles.finishedTitle}>Reviewed!</Text>
           <Text style={styles.finishedSub}>You went through all the shotis</Text>
 
@@ -216,9 +233,13 @@ export default function SwipeScreen() {
         {/* Next card behind */}
         {next && (
           <View style={[styles.card, styles.cardBehind]}>
-            <View style={[styles.cardPhoto, { backgroundColor: AVATAR_COLORS[(index + 1) % AVATAR_COLORS.length] }]}>
-              <Text style={styles.cardPhotoEmoji}>📸</Text>
-            </View>
+            <PhotoImage
+              uri={next.image_url}
+              recyclingKey={next.id}
+              style={styles.cardPhoto}
+              iconSize={56}
+              backgroundColor={AVATAR_COLORS[(index + 1) % AVATAR_COLORS.length]}
+            />
           </View>
         )}
 
@@ -238,9 +259,13 @@ export default function SwipeScreen() {
           </Animated.View>
 
           {/* Photo */}
-          <View style={[styles.cardPhoto, { backgroundColor: avatarColor }]}>
-            <Text style={styles.cardPhotoEmoji}>📸</Text>
-          </View>
+          <PhotoImage
+            uri={current.image_url}
+            recyclingKey={current.id}
+            style={styles.cardPhoto}
+            iconSize={56}
+            backgroundColor={avatarColor}
+          />
 
           {/* Card info */}
           <View style={styles.cardInfo}>
@@ -251,7 +276,7 @@ export default function SwipeScreen() {
               <View>
                 <Text style={styles.cardUserName}>{current.user_name}</Text>
                 <Text style={styles.cardTime}>
-                  {new Date(current.created_at).toLocaleTimeString()}
+                  {formatClock(current.created_at)}
                 </Text>
               </View>
             </View>
@@ -269,10 +294,10 @@ export default function SwipeScreen() {
       {/* Action buttons */}
       <View style={styles.actionRow}>
         <TouchableOpacity style={styles.skipBtn} onPress={swipeLeft}>
-          <Text style={styles.skipBtnText}>✕</Text>
+          <Ionicons name="close" size={28} color={colors.stone} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.fireBtn} onPress={swipeRight}>
-          <Text style={styles.fireBtnText}>🔥</Text>
+          <Ionicons name="flame" size={30} color={colors.white} />
         </TouchableOpacity>
       </View>
 
@@ -330,7 +355,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 99,
   },
   progressText: {
@@ -363,11 +388,6 @@ const styles = StyleSheet.create({
   cardPhoto: {
     width: '100%',
     height: 320,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardPhotoEmoji: {
-    fontSize: 64,
   },
   stamp: {
     position: 'absolute',
@@ -380,7 +400,7 @@ const styles = StyleSheet.create({
   },
   stampFire: {
     left: 20,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     transform: [{ rotate: '-15deg' }],
   },
   stampNope: {
@@ -391,7 +411,7 @@ const styles = StyleSheet.create({
   stampText: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
     letterSpacing: 2,
   },
   stampTextNope: {
@@ -454,20 +474,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  skipBtnText: {
-    fontSize: 22,
-    color: colors.stone,
-  },
   fireBtn: {
     width: 60,
     height: 60,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  fireBtnText: {
-    fontSize: 24,
   },
   finishedWrap: {
     flex: 1,
@@ -476,8 +489,7 @@ const styles = StyleSheet.create({
     padding: 32,
     gap: 12,
   },
-  finishedEmoji: {
-    fontSize: 64,
+  finishedIcon: {
     marginBottom: 8,
   },
   finishedTitle: {
@@ -506,7 +518,7 @@ const styles = StyleSheet.create({
   resultVal: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
   },
   resultLbl: {
     fontSize: 12,

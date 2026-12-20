@@ -1,9 +1,12 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useState } from 'react'
+import { FunctionsHttpError } from '@supabase/supabase-js'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
+  AppState,
+  RefreshControl,
   ScrollView,
   StyleSheet, Text,
   TextInput,
@@ -11,158 +14,317 @@ import {
   View
 } from 'react-native'
 import QRCode from 'react-native-qrcode-svg'
+import {
+  MAX_QUANTITY,
+  PLATFORM_FEE,
+  ticketTotal,
+} from '../../supabase/functions/_shared/pricing'
+import { loadEvents, type TicketEvent, type TicketTier } from '../lib/events'
+import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 
-const SCREEN_WIDTH = Dimensions.get('window').width
+// How often to re-read the payment row, and how long before we stop
+// polling and let the user check manually. The STK prompt itself expires
+// after ~60s, but Safaricom's callback can arrive later than that.
+const POLL_INTERVAL_MS = 3000
+const POLL_TIMEOUT_MS = 120000
 
-type TicketTier = {
+type PaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled'
+
+type PaymentRow = {
   id: string
-  name: string
-  price: number
-  description: string
-  perks: string[]
-  available: boolean
-  soldOut?: boolean
+  reference: string
+  amount: number
+  status: PaymentStatus
+  mpesa_receipt: string | null
+  failure_reason: string | null
 }
 
-type Screen = 'browse' | 'checkout' | 'stk' | 'success'
+// Same rules as formatPhone() in supabase/functions/mpesa-stk.
+function normalisePhone(raw: string): string | null {
+  const digits = raw.replace(/[\s+\-()]/g, '')
+  if (/^254(7|1)\d{8}$/.test(digits)) return digits
+  if (/^0(7|1)\d{8}$/.test(digits)) return '254' + digits.slice(1)
+  if (/^(7|1)\d{8}$/.test(digits)) return '254' + digits
+  return null
+}
 
-const EVENTS = [
-  {
-    id: '1',
-    name: 'Blankets & Wine Nairobi',
-    date: 'Sat 29 Mar 2026',
-    venue: 'Ngong Racecourse',
-    time: 'Doors 2:00 PM',
-    status: 'live',
-    tiers: [
-      {
-        id: 't1',
-        name: 'Regular entry',
-        price: 1500,
-        description: 'General access · Food & drink available',
-        perks: ['PhotoMoto feed access', 'Swipe & vote'],
-        available: true,
-      },
-      {
-        id: 't2',
-        name: 'VIP',
-        price: 4500,
-        description: 'VIP lounge · Priority entry · Meet & greet',
-        perks: ['PhotoMoto Pro for the night', 'HD downloads', 'Featured in highlights'],
-        available: true,
-      },
-      {
-        id: 't3',
-        name: 'VVIP Table',
-        price: 18000,
-        description: 'Private table · 6 guests · Open bar',
-        perks: ['Everything in VIP', 'Private table', 'Open bar'],
-        available: false,
-        soldOut: true,
-      },
-    ] as TicketTier[],
-  },
-  {
-    id: '2',
-    name: 'Koroga Festival',
-    date: 'Sun 30 Mar 2026',
-    venue: 'Arboretum Nairobi',
-    time: 'Doors 12:00 PM',
-    status: 'upcoming',
-    tiers: [
-      {
-        id: 't4',
-        name: 'Regular entry',
-        price: 800,
-        description: 'General access',
-        perks: ['PhotoMoto feed access', 'Swipe & vote'],
-        available: true,
-      },
-      {
-        id: 't5',
-        name: 'VIP',
-        price: 2500,
-        description: 'VIP lounge · Priority entry',
-        perks: ['PhotoMoto Pro for the night', 'HD downloads'],
-        available: true,
-      },
-    ] as TicketTier[],
-  },
-]
+// Unique per attempt (payments.reference is UNIQUE) and ≤ 12 chars, the
+// Daraja limit for AccountReference.
+function newReference(): string {
+  return 'PM' + Math.random().toString(36).slice(2, 10).toUpperCase().padEnd(8, '0')
+}
+
+const STK_ERRORS: Record<string, string> = {
+  unauthorized: 'Your session has expired. Please log in again.',
+  invalid_phone: 'That doesn’t look like a Safaricom number. Use 07XX or 01XX.',
+  invalid_amount: 'That amount can’t be paid via M-Pesa.',
+  invalid_ticket: 'This ticket isn’t on sale any more. Go back and pick another.',
+  sold_out: 'Not enough of these tickets are left. Try a smaller quantity or another ticket.',
+  price_changed: 'The organizer has just changed this ticket’s price. Check the new total and try again.',
+  stk_failed: 'M-Pesa couldn’t send the prompt to your phone. Try again in a moment.',
+  server_error: 'The payment service had a problem. You have not been charged. Try again.',
+  mpesa_unavailable: 'M-Pesa is not responding right now. You have not been charged. Try again in a few minutes.',
+}
+
+async function readFunctionError(error: unknown): Promise<string> {
+  if (error instanceof FunctionsHttpError) {
+    try {
+      const body = await error.context.json()
+      if (typeof body?.error === 'string') return body.error
+    } catch {}
+  }
+  return 'network'
+}
+
+type Screen = 'browse' | 'checkout' | 'stk' | 'waiting' | 'failed' | 'success'
 
 export default function TicketsScreen() {
+  const router = useRouter()
   const [screen, setScreen] = useState<Screen>('browse')
-  const [selectedEvent, setSelectedEvent] = useState(EVENTS[0])
-  const [selectedTier, setSelectedTier] = useState<TicketTier>(EVENTS[0].tiers[0])
+  const [events, setEvents] = useState<TicketEvent[]>([])
+  const [eventsLoading, setEventsLoading] = useState(true)
+  const [eventsError, setEventsError] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [selectedEvent, setSelectedEvent] = useState<TicketEvent | null>(null)
+  const [selectedTier, setSelectedTier] = useState<TicketTier | null>(null)
   const [qty, setQty] = useState(1)
   const [phone, setPhone] = useState('')
   const [loading, setLoading] = useState(false)
-  const [ticketRef, setTicketRef] = useState('')
+  const [paymentId, setPaymentId] = useState<string | null>(null)
+  const [payment, setPayment] = useState<PaymentRow | null>(null)
+  const [timedOut, setTimedOut] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const pollStartedAt = useRef(0)
 
-  const total = selectedTier.price * qty + 30
+  // Display only: mpesa-stk charges the organizer's price from the database
+  // and refuses if this total no longer matches it.
+  const total = selectedTier ? ticketTotal(selectedTier.price, qty) : 0
 
-  function selectTicket(event: typeof EVENTS[0], tier: TicketTier) {
-    if (tier.soldOut) return
+  const refreshEvents = useCallback(async () => {
+    try {
+      const list = await loadEvents()
+      setEvents(list)
+      setEventsError(false)
+      return list
+    } catch (e: any) {
+      console.log('events_load_failed', e?.message)
+      setEventsError(true)
+      return null
+    } finally {
+      setEventsLoading(false)
+    }
+  }, [])
+
+  // Reload whenever the tab gains focus, e.g. after an organizer edits prices.
+  useFocusEffect(
+    useCallback(() => {
+      if (screen === 'browse') refreshEvents()
+    }, [screen, refreshEvents])
+  )
+
+  async function pullToRefresh() {
+    setRefreshing(true)
+    await refreshEvents()
+    setRefreshing(false)
+  }
+
+  // After the server reports a new price or sold-out tier, show the current
+  // figures before the user tries again.
+  async function reloadSelection() {
+    const list = await refreshEvents()
+    const event = list?.find((e) => e.id === selectedEvent?.id)
+    const tier = event?.tiers.find((t) => t.id === selectedTier?.id)
+    if (!event || !tier || !tier.available) {
+      setScreen('browse')
+      return
+    }
+    setSelectedEvent(event)
+    setSelectedTier(tier)
+    if (tier.remaining !== null) setQty((q) => Math.max(1, Math.min(q, tier.remaining ?? q)))
+    setScreen('checkout')
+  }
+
+  function selectTicket(event: TicketEvent, tier: TicketTier) {
+    if (!tier.available) return
     setSelectedEvent(event)
     setSelectedTier(tier)
     setQty(1)
     setScreen('checkout')
   }
 
+  // Reads the payment row written by mpesa-stk and updated by mpesa-callback.
+  // Returns true once the payment has reached a final state.
+  const checkPayment = useCallback(async (id: string): Promise<boolean> => {
+    const { data, error } = await supabase
+      .from('payments')
+      .select('id, reference, amount, status, mpesa_receipt, failure_reason')
+      .eq('id', id)
+      .single()
+
+    if (error || !data) {
+      console.log('payment_check_failed', error?.message)
+      return false
+    }
+
+    const row = data as PaymentRow
+    setPayment(row)
+    if (row.status === 'paid') {
+      setScreen('success')
+      return true
+    }
+    if (row.status === 'failed' || row.status === 'cancelled') {
+      setScreen('failed')
+      return true
+    }
+    return false
+  }, [])
+
+  // Poll while waiting; also re-check as soon as the user comes back from
+  // the M-Pesa prompt.
+  useEffect(() => {
+    if (screen !== 'waiting' || !paymentId || timedOut) return
+
+    let done = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const tick = async () => {
+      if (done) return
+      if (await checkPayment(paymentId)) {
+        done = true
+        return
+      }
+      if (Date.now() - pollStartedAt.current >= POLL_TIMEOUT_MS) {
+        setTimedOut(true)
+        return
+      }
+      if (!done) timer = setTimeout(tick, POLL_INTERVAL_MS)
+    }
+    timer = setTimeout(tick, POLL_INTERVAL_MS)
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !done) checkPayment(paymentId)
+    })
+
+    return () => {
+      done = true
+      if (timer) clearTimeout(timer)
+      sub.remove()
+    }
+  }, [screen, paymentId, timedOut, checkPayment])
+
   async function confirmPayment() {
-    if (!phone || phone.length < 9) {
-      Alert.alert('Hold on', 'Please enter a valid Safaricom number.')
+    if (!selectedEvent || !selectedTier) return
+    const msisdn = normalisePhone(phone)
+    if (!msisdn) {
+      Alert.alert('Hold on', STK_ERRORS.invalid_phone)
       return
     }
     setLoading(true)
 
     try {
-      const response = await fetch(
-        'https://lvhpjfgmqlehdqcqvbft.supabase.co/functions/v1/mpesa-stk',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY}`,
-          },
-          body: JSON.stringify({
-            phone: phone,
+      // invoke() sends the logged-in user's access token, which mpesa-stk
+      // requires. A reference clash (409) is retried once with a fresh one.
+      let errorCode: string | null = null
+      let id: string | null = null
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { data, error } = await supabase.functions.invoke('mpesa-stk', {
+          body: {
+            phone: msisdn,
             amount: total,
-            reference: `PM-${selectedEvent.id}-${selectedTier.id}`,
-          }),
+            reference: newReference(),
+            eventId: selectedEvent.id,
+            tierId: selectedTier.id,
+            quantity: qty,
+          },
+        })
+        if (!error && data?.success && data.paymentId) {
+          id = data.paymentId
+          break
         }
-      )
-
-      const data = await response.json()
-      console.log('M-Pesa response:', JSON.stringify(data))
-
-      if (data.success) {
-        const ref = 'PM' + Math.random().toString(36).toUpperCase().slice(2, 8)
-        setTicketRef(ref)
-        setLoading(false)
-        setScreen('success')
-        Alert.alert(
-          'Check your phone! 📱',
-          'Enter your M-Pesa PIN to complete payment.'
-        )
-      } else {
-        Alert.alert('Payment failed', data.error ?? 'Something went wrong. Try again.')
-        setLoading(false)
+        errorCode = error ? await readFunctionError(error) : (data?.error ?? 'stk_failed')
+        if (errorCode !== 'duplicate_reference') break
       }
 
-    } catch (e: any) {
-      console.log('Payment error:', e.message)
-      Alert.alert('Error', 'Could not connect to payment service. Try again.')
+      if (!id) {
+        console.log('stk_push_failed', errorCode)
+        Alert.alert(
+          'Payment not started',
+          STK_ERRORS[errorCode ?? ''] ?? 'Could not reach the payment service. Check your connection and try again.'
+        )
+        if (errorCode === 'price_changed' || errorCode === 'sold_out' || errorCode === 'invalid_ticket') {
+          await reloadSelection()
+        }
+        return
+      }
+
+      setPaymentId(id)
+      setPayment(null)
+      setTimedOut(false)
+      pollStartedAt.current = Date.now()
+      setScreen('waiting')
+    } finally {
       setLoading(false)
     }
+  }
+
+  async function checkAgain() {
+    if (!paymentId) return
+    setChecking(true)
+    const final = await checkPayment(paymentId)
+    setChecking(false)
+    if (!final) {
+      // Still pending: resume automatic polling for another window.
+      pollStartedAt.current = Date.now()
+      setTimedOut(false)
+    }
+  }
+
+  function retryPayment() {
+    setPaymentId(null)
+    setPayment(null)
+    setTimedOut(false)
+    setScreen('stk')
+  }
+
+  function backToEvents() {
+    setPaymentId(null)
+    setPayment(null)
+    setTimedOut(false)
+    setScreen('browse')
   }
 
   // ── BROWSE ───────────────────────────────────────────────
   if (screen === 'browse') {
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        {EVENTS.map((event) => (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
+        }
+      >
+        <TouchableOpacity style={styles.sellBtn} onPress={() => router.push('/(tabs)/sell')}>
+          <Ionicons name="pricetags-outline" size={18} color={colors.accent} />
+          <Text style={styles.sellBtnText}>Sell tickets for your event</Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.stone} />
+        </TouchableOpacity>
+
+        {eventsLoading && (
+          <ActivityIndicator style={styles.listState} color={colors.accent} />
+        )}
+        {!eventsLoading && eventsError && events.length === 0 && (
+          <View style={styles.listState}>
+            <Text style={styles.listStateText}>Couldn’t load events. Pull down to try again.</Text>
+          </View>
+        )}
+        {!eventsLoading && !eventsError && events.length === 0 && (
+          <View style={styles.listState}>
+            <Text style={styles.listStateText}>No events on sale yet.</Text>
+          </View>
+        )}
+
+        {events.map((event) => (
           <View key={event.id} style={styles.eventCard}>
             <View style={styles.eventHeader}>
               <View style={styles.eventHeaderLeft}>
@@ -188,7 +350,10 @@ export default function TicketsScreen() {
                   <Text style={[styles.tierName, tier.soldOut && styles.tierNameSoldOut]}>
                     {tier.name}
                   </Text>
-                  <Text style={styles.tierDesc}>{tier.description}</Text>
+                  {!!tier.description && <Text style={styles.tierDesc}>{tier.description}</Text>}
+                  {tier.available && tier.remaining !== null && tier.remaining <= 20 && (
+                    <Text style={styles.remainingText}>Only {tier.remaining} left</Text>
+                  )}
                   <View style={styles.tierPerks}>
                     {tier.perks.slice(0, 2).map((perk, i) => (
                       <View key={i} style={styles.perkPill}>
@@ -219,25 +384,32 @@ export default function TicketsScreen() {
     )
   }
 
+  // Every screen past browse is reached through selectTicket().
+  if (!selectedEvent || !selectedTier) return null
+  const maxQty = Math.max(1, Math.min(MAX_QUANTITY, selectedTier.remaining ?? MAX_QUANTITY))
+
   // ── CHECKOUT ─────────────────────────────────────────────
   if (screen === 'checkout') {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <TouchableOpacity style={styles.backRow} onPress={() => setScreen('browse')}>
-          <Ionicons name="chevron-back" size={20} color={colors.orange} />
+          <Ionicons name="chevron-back" size={20} color={colors.accent} />
           <Text style={styles.backText}>Back to events</Text>
         </TouchableOpacity>
 
         <Text style={styles.sectionTitle}>Select ticket</Text>
 
-        {selectedEvent.tiers.filter(t => !t.soldOut).map((tier) => (
+        {selectedEvent.tiers.filter(t => t.available).map((tier) => (
           <TouchableOpacity
             key={tier.id}
             style={[
               styles.selectTierCard,
               selectedTier.id === tier.id && styles.selectTierCardActive,
             ]}
-            onPress={() => setSelectedTier(tier)}
+            onPress={() => {
+              setSelectedTier(tier)
+              setQty(q => Math.max(1, Math.min(q, tier.remaining ?? MAX_QUANTITY, MAX_QUANTITY)))
+            }}
           >
             <View style={styles.selectTierLeft}>
               <View style={[
@@ -280,7 +452,7 @@ export default function TicketsScreen() {
               <Text style={styles.qtyBtnText}>−</Text>
             </TouchableOpacity>
             <Text style={styles.qtyNum}>{qty}</Text>
-            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(10, q + 1))}>
+            <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty(q => Math.min(maxQty, q + 1))}>
               <Text style={styles.qtyBtnText}>+</Text>
             </TouchableOpacity>
           </View>
@@ -289,7 +461,7 @@ export default function TicketsScreen() {
         <View style={styles.totalRow}>
           <View>
             <Text style={styles.totalLabel}>Total to pay</Text>
-            <Text style={styles.totalFee}>Incl. KES 30 platform fee</Text>
+            <Text style={styles.totalFee}>Incl. KES {PLATFORM_FEE} platform fee</Text>
           </View>
           <Text style={styles.totalAmount}>KES {total.toLocaleString()}</Text>
         </View>
@@ -301,7 +473,10 @@ export default function TicketsScreen() {
           <Text style={styles.mpesaBtnText}>Pay with M-Pesa</Text>
         </TouchableOpacity>
 
-        <Text style={styles.secureNote}>🔒 Secured by Safaricom Daraja API</Text>
+        <View style={styles.secureRow}>
+          <Ionicons name="lock-closed" size={11} color={colors.stone} />
+          <Text style={styles.secureNote}>Secured by Safaricom Daraja API</Text>
+        </View>
       </ScrollView>
     )
   }
@@ -312,7 +487,7 @@ export default function TicketsScreen() {
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.content}>
           <TouchableOpacity style={styles.backRow} onPress={() => setScreen('checkout')}>
-            <Ionicons name="chevron-back" size={20} color={colors.orange} />
+            <Ionicons name="chevron-back" size={20} color={colors.accent} />
             <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
 
@@ -326,7 +501,6 @@ export default function TicketsScreen() {
 
           <View style={styles.phoneInputWrap}>
             <View style={styles.phonePrefix}>
-              <Text style={styles.phonePrefixFlag}>🇰🇪</Text>
               <Text style={styles.phonePrefixCode}>+254</Text>
             </View>
             <TextInput
@@ -372,7 +546,7 @@ export default function TicketsScreen() {
           </TouchableOpacity>
 
           <Text style={styles.stkNote}>
-            You'll receive a pop-up on your phone.{'\n'}
+            You’ll receive a pop-up on your phone.{'\n'}
             Enter your M-Pesa PIN to complete payment.
           </Text>
         </ScrollView>
@@ -380,7 +554,114 @@ export default function TicketsScreen() {
     )
   }
 
-  // ── SUCCESS ───────────────────────────────────────────────
+  // ── WAITING FOR M-PESA ───────────────────────────────────
+  if (screen === 'waiting') {
+    return (
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.stkTop}>
+            <View style={styles.stkIcon}>
+              <Ionicons name="phone-portrait-outline" size={32} color={colors.green} />
+            </View>
+            <Text style={styles.stkTitle}>
+              {timedOut ? 'Still waiting for M-Pesa' : 'Check your phone'}
+            </Text>
+            <Text style={styles.waitSub}>
+              {timedOut
+                ? 'We haven’t heard back from M-Pesa yet. If you entered your PIN, you’ll get an SMS from M-PESA. Tap below to check again.'
+                : `Enter your M-Pesa PIN on the prompt to pay KES ${total.toLocaleString()}.`}
+            </Text>
+          </View>
+
+          {!timedOut && (
+            <View style={styles.waitRow}>
+              <ActivityIndicator color={colors.green} />
+              <Text style={styles.waitText}>Waiting for confirmation from M-Pesa…</Text>
+            </View>
+          )}
+
+          <View style={styles.summaryCard}>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Event</Text>
+              <Text style={styles.summaryVal}>{selectedEvent.name}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Ticket</Text>
+              <Text style={styles.summaryVal}>{selectedTier.name} × {qty}</Text>
+            </View>
+            <View style={[styles.summaryRow, styles.summaryTotal]}>
+              <Text style={styles.summaryTotalLabel}>Total</Text>
+              <Text style={styles.summaryTotalVal}>KES {total.toLocaleString()}</Text>
+            </View>
+          </View>
+
+          {timedOut && (
+            <>
+              <TouchableOpacity
+                style={[styles.stkBtn, checking && styles.stkBtnDisabled]}
+                onPress={checkAgain}
+                disabled={checking}
+              >
+                {checking ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.stkBtnText}>I’ve paid, check again</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.secondaryBtn} onPress={retryPayment}>
+                <Text style={styles.secondaryBtnText}>I didn’t get a prompt, try again</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          <Text style={styles.stkNote}>
+            Don’t pay twice. Your ticket appears here as soon as M-Pesa confirms.
+          </Text>
+        </ScrollView>
+      </View>
+    )
+  }
+
+  // ── PAYMENT FAILED / CANCELLED ───────────────────────────
+  if (screen === 'failed') {
+    const cancelled = payment?.status === 'cancelled'
+    return (
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.stkTop}>
+            <View style={[styles.stkIcon, styles.failIcon]}>
+              <Ionicons name="close" size={32} color={colors.accent} />
+            </View>
+            <Text style={styles.stkTitle}>
+              {cancelled ? 'Payment cancelled' : 'Payment didn’t go through'}
+            </Text>
+            <Text style={styles.waitSub}>
+              {cancelled
+                ? 'The M-Pesa prompt was cancelled. You have not been charged.'
+                : payment?.failure_reason
+                  ? `M-Pesa said: ${payment.failure_reason}`
+                  : 'M-Pesa could not complete the payment.'}
+            </Text>
+          </View>
+
+          <TouchableOpacity style={styles.stkBtn} onPress={retryPayment}>
+            <Text style={styles.stkBtnText}>Try again</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={backToEvents}>
+            <Text style={styles.secondaryBtnText}>Back to events</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+    )
+  }
+
+  // ── SUCCESS (payments.status = 'paid') ───────────────────
+  if (!payment || payment.status !== 'paid') {
+    // Only reachable via a confirmed payment; fall back safely otherwise.
+    return null
+  }
+  const receipt = payment.mpesa_receipt || payment.reference
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -389,9 +670,9 @@ export default function TicketsScreen() {
           <View style={styles.successIcon}>
             <Ionicons name="checkmark" size={32} color={colors.white} />
           </View>
-          <Text style={styles.successTitle}>Ticket confirmed! 🔥</Text>
+          <Text style={styles.successTitle}>Ticket confirmed</Text>
           <Text style={styles.successSub}>
-            KES {total.toLocaleString()} paid via M-Pesa · Ref: {ticketRef}
+            KES {payment.amount.toLocaleString()} paid via M-Pesa · Receipt: {receipt}
           </Text>
         </View>
 
@@ -416,7 +697,7 @@ export default function TicketsScreen() {
             </View>
             <View style={styles.ticketDetailItem}>
               <Text style={styles.ticketDetailLabel}>Ref</Text>
-              <Text style={styles.ticketDetailVal}>#{ticketRef}</Text>
+              <Text style={styles.ticketDetailVal}>#{payment.reference}</Text>
             </View>
           </View>
 
@@ -428,18 +709,18 @@ export default function TicketsScreen() {
 
           <View style={styles.qrArea}>
             <QRCode
-              value={`PHOTOMOTO:${ticketRef}:${selectedEvent.id}:${selectedTier.id}`}
+              value={`PHOTOMOTO:${payment.reference}:${selectedEvent.id}:${selectedTier.id}`}
               size={140}
               color={colors.nightMid}
               backgroundColor={colors.dust}
             />
-            <Text style={styles.qrLabel}>Scan at the gate · also joins you to the photo feed</Text>
+            <Text style={styles.qrLabel}>Scan at the gate · always in Profile → My tickets</Text>
           </View>
         </View>
 
         <TouchableOpacity
           style={styles.openAppBtn}
-          onPress={() => setScreen('browse')}
+          onPress={backToEvents}
         >
           <Text style={styles.openAppBtnText}>View more events</Text>
         </TouchableOpacity>
@@ -466,17 +747,19 @@ const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 14,
-    color: colors.orange,
+    color: colors.accent,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: 'bold',
     color: colors.white,
     marginBottom: 14,
   },
   eventCard: {
     backgroundColor: colors.nightMid,
-    borderRadius: 16,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
     overflow: 'hidden',
     marginBottom: 16,
   },
@@ -492,7 +775,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(255,90,54,0.16)',
     borderRadius: 99,
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -508,11 +791,11 @@ const styles = StyleSheet.create({
   liveText: {
     fontSize: 10,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.live,
     letterSpacing: 1,
   },
   eventName: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '600',
     color: colors.white,
   },
@@ -561,14 +844,14 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   perkPillActive: {
-    backgroundColor: 'rgba(216,90,48,0.2)',
+    backgroundColor: 'rgba(232,64,123,0.2)',
   },
   perkText: {
     fontSize: 10,
     color: colors.stone,
   },
   perkTextActive: {
-    color: colors.orange,
+    color: colors.accent,
   },
   tierRight: {
     alignItems: 'flex-end',
@@ -577,10 +860,10 @@ const styles = StyleSheet.create({
   tierPrice: {
     fontSize: 14,
     fontWeight: '600',
-    color: colors.orange,
+    color: colors.accent,
   },
   buyBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 6,
@@ -613,8 +896,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   selectTierCardActive: {
-    borderColor: colors.orange,
-    backgroundColor: 'rgba(216,90,48,0.08)',
+    borderColor: colors.accent,
+    backgroundColor: 'rgba(232,64,123,0.08)',
   },
   selectTierLeft: {
     flexDirection: 'row',
@@ -633,13 +916,13 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   radioOuterActive: {
-    borderColor: colors.orange,
+    borderColor: colors.accent,
   },
   radioInner: {
     width: 10,
     height: 10,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
   },
   selectTierInfo: {
     flex: 1,
@@ -661,7 +944,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   selectTierPriceActive: {
-    color: colors.orange,
+    color: colors.accent,
   },
   qtyRow: {
     flexDirection: 'row',
@@ -694,7 +977,7 @@ const styles = StyleSheet.create({
   },
   qtyBtnText: {
     fontSize: 18,
-    color: colors.orange,
+    color: colors.accent,
     fontWeight: '500',
   },
   qtyNum: {
@@ -753,6 +1036,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.white,
   },
+  secureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
   secureNote: {
     textAlign: 'center',
     fontSize: 11,
@@ -799,9 +1088,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRightWidth: 0.5,
     borderRightColor: colors.nightLight,
-  },
-  phonePrefixFlag: {
-    fontSize: 16,
   },
   phonePrefixCode: {
     fontSize: 14,
@@ -852,7 +1138,7 @@ const styles = StyleSheet.create({
   summaryTotalVal: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: colors.orange,
+    color: colors.accent,
   },
   stkBtn: {
     backgroundColor: colors.green,
@@ -869,11 +1155,77 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.white,
   },
+  sellBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.nightMid,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: colors.nightLight,
+  },
+  sellBtnText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  listState: {
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  listStateText: {
+    fontSize: 13,
+    color: colors.stone,
+    textAlign: 'center',
+  },
+  remainingText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.accent,
+  },
   stkNote: {
     textAlign: 'center',
     fontSize: 12,
     color: colors.stone,
     lineHeight: 20,
+  },
+  waitSub: {
+    fontSize: 13,
+    color: colors.stone,
+    textAlign: 'center',
+    lineHeight: 20,
+    paddingHorizontal: 8,
+  },
+  waitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginBottom: 16,
+  },
+  waitText: {
+    fontSize: 13,
+    color: colors.white,
+  },
+  failIcon: {
+    backgroundColor: 'rgba(232,64,123,0.15)',
+  },
+  secondaryBtn: {
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.nightLight,
+    marginBottom: 12,
+  },
+  secondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.white,
   },
   successHeader: {
     alignItems: 'center',
@@ -884,7 +1236,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -906,7 +1258,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   ticketCardTop: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     padding: 18,
     gap: 4,
   },
@@ -977,7 +1329,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   openAppBtn: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: 'center',

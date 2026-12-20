@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import {
   ActivityIndicator, Dimensions,
   KeyboardAvoidingView,
@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native'
+import type { ScrollViewInstance } from 'react-native'
 import colors from '../theme/colors'
 
 const SCREEN_WIDTH = Dimensions.get('window').width
@@ -21,12 +22,12 @@ type Message = {
   time: string
 }
 
-const QUICK_REPLIES = [
-  '🎵 Events this weekend?',
-  '🎟️ My tickets',
-  '📸 How to upload shotis',
-  '🔥 What is Moto?',
-  '🗺️ Navigate the app',
+const QUICK_REPLIES: { icon: ComponentProps<typeof Ionicons>['name']; label: string }[] = [
+  { icon: 'musical-notes-outline', label: 'Events this weekend?' },
+  { icon: 'ticket-outline', label: 'My tickets' },
+  { icon: 'camera-outline', label: 'How to upload shotis' },
+  { icon: 'flame-outline', label: 'What is Moto?' },
+  { icon: 'map-outline', label: 'Navigate the app' },
 ]
 
 function now() {
@@ -91,7 +92,7 @@ export default function JohnteScreen() {
   const [messages, setMessages] = useState<Message[]>([WELCOME])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useRef<ScrollViewInstance>(null)
 
   useEffect(() => {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)
@@ -218,13 +219,14 @@ export default function JohnteScreen() {
         contentContainerStyle={styles.quickReplies}
         style={styles.quickRepliesWrap}
       >
-        {QUICK_REPLIES.map((q, i) => (
+        {QUICK_REPLIES.map((q) => (
           <TouchableOpacity
-            key={i}
+            key={q.label}
             style={styles.quickReply}
-            onPress={() => sendMessage(q)}
+            onPress={() => sendMessage(q.label)}
           >
-            <Text style={styles.quickReplyText}>{q}</Text>
+            <Ionicons name={q.icon} size={14} color={colors.accent} />
+            <Text style={styles.quickReplyText}>{q.label}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -276,7 +278,7 @@ const styles = StyleSheet.create({
     width: 200,
     height: 200,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     opacity: 0.06,
     top: -60,
   },
@@ -289,7 +291,7 @@ const styles = StyleSheet.create({
     height: 68,
     borderRadius: 99,
     borderWidth: 2,
-    borderColor: colors.orange,
+    borderColor: colors.accent,
     padding: 3,
     alignItems: 'center',
     justifyContent: 'center',
@@ -299,7 +301,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -361,7 +363,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -387,7 +389,7 @@ const styles = StyleSheet.create({
     borderColor: colors.nightLight,
   },
   bubbleUser: {
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     borderBottomRightRadius: 4,
   },
   bubbleTyping: {
@@ -441,6 +443,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderWidth: 0.5,
     borderColor: colors.nightLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   quickReplyText: {
     fontSize: 12,
@@ -479,7 +484,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 99,
-    backgroundColor: colors.orange,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },

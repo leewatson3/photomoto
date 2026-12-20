@@ -3,8 +3,10 @@ import { Tabs, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native'
 import { supabase } from '../../src/lib/supabase'
+import GlassTabBar from '../../src/components/GlassTabBar'
 import LoginScreen from '../../src/screens/LoginScreen'
 import colors from '../../src/theme/colors'
+import { SERIF, TAB_BAR_SPACE } from '../../src/theme/tokens'
 
 export default function TabLayout() {
   const [session, setSession] = useState<any>(null)
@@ -36,7 +38,7 @@ export default function TabLayout() {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.night, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color={colors.orange} />
+        <ActivityIndicator size="large" color={colors.white} />
       </View>
     )
   }
@@ -47,26 +49,30 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      tabBar={(props) => <GlassTabBar {...props} />}
       screenOptions={{
         headerShown: true,
-        headerStyle: {
-          backgroundColor: colors.nightMid,
-          borderBottomWidth: 0.5,
-          borderBottomColor: colors.nightLight,
-        } as any,
+        headerStyle: { backgroundColor: colors.night },
+        headerShadowVisible: false,
         headerTintColor: colors.white,
         headerTitleStyle: {
-          fontWeight: 'bold',
-          color: colors.orange,
+          fontFamily: SERIF,
+          fontSize: 22,
+          fontWeight: 'normal',
+          color: colors.white,
         },
+        // Keep content clear of the floating tab bar.
+        sceneStyle: { backgroundColor: colors.night, paddingBottom: TAB_BAR_SPACE },
         headerRight: () => (
           <TouchableOpacity
             onPress={() => router.push('/(tabs)/profile')}
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 99,
-              backgroundColor: colors.orange,
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: colors.nightLight,
+              borderWidth: 1,
+              borderColor: colors.glassBorder,
               alignItems: 'center',
               justifyContent: 'center',
               marginRight: 16,
@@ -77,14 +83,6 @@ export default function TabLayout() {
             </Text>
           </TouchableOpacity>
         ),
-        tabBarStyle: {
-          backgroundColor: colors.nightMid,
-          borderTopColor: colors.nightLight,
-          height: 60,
-          paddingBottom: 8,
-        },
-        tabBarActiveTintColor: colors.orange,
-        tabBarInactiveTintColor: colors.stone,
       }}
     >
       <Tabs.Screen
@@ -92,8 +90,11 @@ export default function TabLayout() {
         options={{
           title: 'PhotoMoto',
           tabBarLabel: 'Feed',
+          // The feed draws its own header and runs under the tab bar.
+          headerShown: false,
+          sceneStyle: { backgroundColor: colors.night },
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="images-outline" size={size} color={color} />
+            <Ionicons name="images-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -103,7 +104,7 @@ export default function TabLayout() {
           title: 'Shoot',
           tabBarLabel: 'Shoot',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="camera-outline" size={size} color={color} />
+            <Ionicons name="camera-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -113,7 +114,7 @@ export default function TabLayout() {
           title: 'Events',
           tabBarLabel: 'Events',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="ticket-outline" size={size} color={color} />
+            <Ionicons name="ticket-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -123,7 +124,7 @@ export default function TabLayout() {
           title: 'Review',
           tabBarLabel: 'Review',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="heart-outline" size={size} color={color} />
+            <Ionicons name="heart-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -133,7 +134,7 @@ export default function TabLayout() {
           title: 'Profile',
           href: null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+            <Ionicons name="person-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -143,9 +144,19 @@ export default function TabLayout() {
         title: 'Johnte AI',
          href: null,
         tabBarIcon: ({ color, size }) => (
-      <Ionicons name="chatbubble-ellipses-outline" size={size} color={color} />
+      <Ionicons name="chatbubble-ellipses-outline" size={size} color={color as string} />
        ),
      }}
+      />
+      <Tabs.Screen
+        name="sell"
+        options={{
+          title: 'Sell tickets',
+          href: null,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="pricetags-outline" size={size} color={color as string} />
+          ),
+        }}
       />
       <Tabs.Screen
         name="highlights"
@@ -153,7 +164,7 @@ export default function TabLayout() {
           title: 'Highlights',
           href: null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="star-outline" size={size} color={color} />
+            <Ionicons name="star-outline" size={size} color={color as string} />
           ),
         }}
       />

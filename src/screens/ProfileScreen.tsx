@@ -14,6 +14,8 @@ import {
 } from 'react-native'
 import GradientRing from '../components/GradientRing'
 import PhotoImage from '../components/PhotoImage'
+import { unreadCount } from '../lib/dms'
+import { initialsOf, loadProfile as loadPublicProfile } from '../lib/profiles'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 import { AURORA, SUNSET } from '../theme/tokens'
@@ -26,33 +28,44 @@ type GridPhoto = { id: string; image_url: string | null }
 
 type Profile = {
   name: string
+  username: string | null
+  avatarUrl: string | null
+  bio: string | null
+  city: string | null
   email: string
   photos: GridPhoto[]
   photoCount: number
   ticketCount: number
+  motos: number
+  unread: number
 }
 
 async function loadProfile(): Promise<Profile | null> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
-  const [photos, count, tickets] = await Promise.all([
+  const [photos, count, tickets, motos, me, unread] = await Promise.all([
     supabase.from('photos').select('id, image_url').eq('user_id', user.id)
       .order('created_at', { ascending: false }).limit(GRID_LIMIT),
     supabase.from('photos').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
     // Payments are readable only by their owner, so this is the user's own.
     supabase.from('payments').select('quantity').eq('status', 'paid'),
+    supabase.rpc('my_moto_count'),
+    loadPublicProfile(user.id),
+    unreadCount(user.id),
   ])
   return {
-    name: user.user_metadata?.full_name ?? 'Photographer',
+    name: me?.display_name || user.user_metadata?.full_name || 'Photographer',
+    username: me?.username ?? null,
+    avatarUrl: me?.avatar_url ?? null,
+    bio: me?.bio ?? null,
+    city: me?.home_city ?? null,
     email: user.email ?? '',
     photos: (photos.data ?? []) as GridPhoto[],
     photoCount: count.count ?? 0,
     ticketCount: (tickets.data ?? []).reduce((n, p) => n + (p.quantity ?? 1), 0),
+    motos: typeof motos.data === 'number' ? motos.data : 0,
+    unread,
   }
-}
-
-function initialsOf(name: string): string {
-  return name.split(' ').filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2) || '?'
 }
 
 export default function ProfileScreen() {
@@ -94,18 +107,27 @@ export default function ProfileScreen() {
       <View style={styles.headRow}>
         <GradientRing size={96} ring={3} gap={3}>
           <LinearGradient colors={AURORA} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.avatarFill}>
-            <Text style={styles.avatarText}>{initialsOf(name)}</Text>
+            {profile?.avatarUrl
+              ? <PhotoImage uri={profile.avatarUrl} style={StyleSheet.absoluteFill} iconSize={24} />
+              : <Text style={styles.avatarText}>{initialsOf(name)}</Text>}
           </LinearGradient>
         </GradientRing>
         <View style={styles.stats}>
           <Stat value={profile?.photoCount ?? 0} label="Shotis" />
           <Stat value={profile?.ticketCount ?? 0} label="Tickets" />
-          <Stat value={0} label="Moto votes" />
+          <Stat value={profile?.motos ?? 0} label="Motos" />
         </View>
       </View>
 
       <Text style={styles.userName}>{name}</Text>
-      {profile?.email ? <Text style={styles.userEmail}>{profile.email}</Text> : null}
+      <Text style={styles.userEmail}>
+        {[profile?.username ? `@${profile.username}` : profile?.email, profile?.city].filter(Boolean).join(' · ')}
+      </Text>
+      {profile?.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+
+      <TouchableOpacity style={styles.editBtn} onPress={() => router.push('/settings/profile')}>
+        <Text style={styles.editText}>{profile?.username ? 'Edit profile' : 'Finish your profile'}</Text>
+      </TouchableOpacity>
 
       {/* Quick actions */}
       <View style={styles.actionRow}>
@@ -131,7 +153,7 @@ export default function ProfileScreen() {
         <View style={styles.grid}>
           {profile.photos.map((p) => (
             <PhotoImage key={p.id} uri={p.image_url} recyclingKey={p.id} iconSize={24}
-              style={{ width: TILE, height: TILE }} />
+              style={styles.tile} />
           ))}
         </View>
       ) : (
@@ -146,12 +168,17 @@ export default function ProfileScreen() {
 
       {/* More */}
       <View style={styles.menu}>
-        <MenuItem icon="chatbubble-ellipses-outline" tint={colors.violet} label="Chat with Johnte"
+        <MenuItem icon="paper-plane-outline" tint={colors.accent} label="Messages"
+          badge={profile?.unread ? <View style={styles.countBadge}><Text style={styles.countBadgeText}>{profile.unread}</Text></View> : null}
+          onPress={() => router.push('/messages')} />
+        <MenuItem icon="heart-outline" tint={colors.coral} label="Saved events"
+          onPress={() => router.push({ pathname: '/(tabs)/explore', params: { show: 'saved' } })} />
+        <MenuItem icon="star-outline" tint={colors.gold} label="Top shotis"
+          onPress={() => router.push('/(tabs)/highlights')} />
+        <MenuItem icon="sparkles-outline" tint={colors.violet} label="Ask Johnte"
           badge={<View style={styles.aiBadge}><Text style={styles.aiBadgeText}>AI</Text></View>}
           onPress={() => router.push('/(tabs)/johnte')} />
-        <MenuItem icon="star-outline" tint={colors.gold} label="Upgrade to Pro"
-          badge={<View style={styles.proBadge}><Text style={styles.proBadgeText}>KES 500/mo</Text></View>} />
-        <MenuItem icon="settings-outline" tint={colors.sky} label="Settings" />
+        <MenuItem icon="settings-outline" tint={colors.sky} label="Settings" onPress={() => router.push('/settings')} />
         <MenuItem icon="log-out-outline" tint={colors.coral} label="Log out" onPress={handleLogout} last />
       </View>
 
@@ -240,7 +267,14 @@ const styles = StyleSheet.create({
   menuLabel: { flex: 1, fontSize: 15, color: colors.white },
   aiBadge: { backgroundColor: colors.violet, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
   aiBadgeText: { fontSize: 10, fontWeight: '800', color: colors.white },
-  proBadge: { backgroundColor: 'rgba(255,181,71,0.18)', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
-  proBadgeText: { fontSize: 10, fontWeight: '700', color: colors.gold },
+  countBadge: { backgroundColor: colors.accent, borderRadius: 99, minWidth: 20, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center' },
+  countBadgeText: { fontSize: 11, fontWeight: '800', color: colors.white },
+  tile: { width: TILE, height: TILE },
+  bio: { fontSize: 14, color: colors.dust, paddingHorizontal: 16, marginTop: 6, lineHeight: 20 },
+  editBtn: {
+    marginHorizontal: 16, marginTop: 12, borderRadius: 12, paddingVertical: 9, alignItems: 'center',
+    backgroundColor: colors.nightMid, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
+  },
+  editText: { fontSize: 14, fontWeight: '700', color: colors.white },
   version: { fontSize: 12, color: colors.stone, textAlign: 'center', marginTop: 24 },
 })

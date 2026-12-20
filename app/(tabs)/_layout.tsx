@@ -1,39 +1,46 @@
 import { Ionicons } from '@expo/vector-icons'
+import type { Session } from '@supabase/supabase-js'
 import { Tabs, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native'
+import { initialsOf, loadProfile } from '../../src/lib/profiles'
 import { supabase } from '../../src/lib/supabase'
 import GlassTabBar from '../../src/components/GlassTabBar'
+import PhotoImage from '../../src/components/PhotoImage'
 import LoginScreen from '../../src/screens/LoginScreen'
 import colors from '../../src/theme/colors'
 import { SERIF, TAB_BAR_SPACE } from '../../src/theme/tokens'
 
 export default function TabLayout() {
-  const [session, setSession] = useState<any>(null)
+  const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
   const [initials, setInitials] = useState('?')
+  const [avatar, setAvatar] = useState<string | null>(null)
   const router = useRouter()
+  const userId = session?.user.id ?? null
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
-      if (session?.user) {
-        const name = session.user.user_metadata?.full_name ?? 'U'
-        const ini = name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
-        setInitials(ini)
-      }
       setLoading(false)
     })
-
-    supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session)
-      if (session?.user) {
-        const name = session.user.user_metadata?.full_name ?? 'U'
-        const ini = name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
-        setInitials(ini)
-      }
     })
+    return () => subscription.unsubscribe()
   }, [])
+
+  // The header button shows the profile photo, or initials until there is one.
+  useEffect(() => {
+    if (!userId) return
+    let alive = true
+    loadProfile(userId).then((p) => {
+      if (!alive) return
+      setInitials(initialsOf(p?.display_name || session?.user.user_metadata?.full_name))
+      setAvatar(p?.avatar_url ?? null)
+    })
+    return () => { alive = false }
+  }, [userId, session])
 
   if (loading) {
     return (
@@ -76,11 +83,13 @@ export default function TabLayout() {
               alignItems: 'center',
               justifyContent: 'center',
               marginRight: 16,
+              overflow: 'hidden',
             }}
+            accessibilityLabel="Your profile"
           >
-            <Text style={{ fontSize: 12, fontWeight: 'bold', color: colors.white }}>
-              {initials}
-            </Text>
+            {avatar
+              ? <PhotoImage uri={avatar} style={{ width: 36, height: 36 }} iconSize={14} />
+              : <Text style={{ fontSize: 12, fontWeight: 'bold', color: colors.white }}>{initials}</Text>}
           </TouchableOpacity>
         ),
       }}
@@ -141,12 +150,12 @@ export default function TabLayout() {
       <Tabs.Screen
         name="johnte"
         options={{
-        title: 'Johnte AI',
-         href: null,
-        tabBarIcon: ({ color, size }) => (
-      <Ionicons name="chatbubble-ellipses-outline" size={size} color={color as string} />
-       ),
-     }}
+          title: 'Johnte AI',
+          href: null,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="sparkles-outline" size={size} color={color as string} />
+          ),
+        }}
       />
       <Tabs.Screen
         name="sell"

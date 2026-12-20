@@ -10,8 +10,10 @@ import {
     View
 } from 'react-native'
 import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
+import { loadBlockedIds, myUserId } from '../lib/profiles'
 import { supabase } from '../lib/supabase'
 import { formatClock } from '../lib/time'
+import { fetchVotedIds, recordVote } from '../lib/votes'
 import colors from '../theme/colors'
 import { AVATAR_TONES } from '../theme/tokens'
 
@@ -28,6 +30,7 @@ type Photo = {
   event_name: string
   image_url: string | null
   created_at: string
+  user_id: string | null
 }
 
 const AVATAR_COLORS = AVATAR_TONES
@@ -40,8 +43,10 @@ export default function SwipeScreen() {
   const [skipCount, setSkipCount] = useState(0)
   const [finished, setFinished] = useState(false)
 
-  const position = useRef(new Animated.ValueXY()).current
-  const swipeStamp = useRef(new Animated.Value(0)).current
+  // Created once; useState keeps them without reading a ref during render.
+  const [position] = useState(() => new Animated.ValueXY())
+  const [swipeStamp] = useState(() => new Animated.Value(0))
+  const busy = useRef(false)
 
   useEffect(() => {
     fetchPhotos()
@@ -52,19 +57,69 @@ export default function SwipeScreen() {
     prefetchPhotos([photos[index + 1]?.image_url, photos[index + 2]?.image_url])
   }, [index, photos])
 
+  // Recent shotis by other people that I haven't swiped on yet.
   async function fetchPhotos() {
+    setLoading(true)
+    const [uid, blocked] = await Promise.all([myUserId(), loadBlockedIds()])
     const { data, error } = await supabase
       .from('photos')
-      .select('id, user_name, initials, caption, event_name, image_url, created_at')
+      .select('id, user_name, initials, caption, event_name, image_url, created_at, user_id')
       .order('created_at', { ascending: false })
-      .limit(REVIEW_LIMIT)
+      .limit(REVIEW_LIMIT * 4)
 
     if (!error && data) {
-      setPhotos(data)
-      prefetchPhotos([data[0]?.image_url])
+      const voted = await fetchVotedIds(data.map((p) => p.id))
+      const fresh = (data as Photo[]).filter((p) =>
+        !voted.has(p.id) && p.user_id !== uid && !(p.user_id && blocked.has(p.user_id)))
+        .slice(0, REVIEW_LIMIT)
+      setPhotos(fresh)
+      setIndex(0)
+      setFinished(fresh.length === 0)
+      prefetchPhotos([fresh[0]?.image_url])
     }
     setLoading(false)
   }
+
+  function resetPosition() {
+    // Native driver: the card only moves and rotates, so the animation can
+    // run on the UI thread.
+    Animated.spring(position, {
+      toValue: { x: 0, y: 0 },
+      useNativeDriver: true,
+    }).start()
+    swipeStamp.setValue(0)
+  }
+
+  function nextCard(action: 'fire' | 'skip') {
+    const photo = photos[index]
+    if (photo) recordVote(photo.id, action === 'fire' ? 'moto' : 'skip')
+    if (action === 'fire') setFireCount(c => c + 1)
+    else setSkipCount(c => c + 1)
+
+    position.setValue({ x: 0, y: 0 })
+    swipeStamp.setValue(0)
+    busy.current = false
+
+    const next = index + 1
+    if (next >= photos.length) {
+      setFinished(true)
+    } else {
+      setIndex(next)
+    }
+  }
+
+  function swipe(action: 'fire' | 'skip') {
+    if (busy.current) return
+    busy.current = true
+    const x = action === 'fire' ? SCREEN_WIDTH + 100 : -SCREEN_WIDTH - 100
+    Animated.timing(position, {
+      toValue: { x, y: 0 },
+      duration: 300,
+      useNativeDriver: true,
+    }).start(() => nextCard(action))
+  }
+  const swipeRight = () => swipe('fire')
+  const swipeLeft = () => swipe('skip')
 
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -83,53 +138,11 @@ export default function SwipeScreen() {
     },
   })
 
-  function resetPosition() {
-    // Native driver: the card only moves and rotates, so the animation can
-    // run on the UI thread.
-    Animated.spring(position, {
-      toValue: { x: 0, y: 0 },
-      useNativeDriver: true,
-    }).start()
-    swipeStamp.setValue(0)
-  }
-
-  function swipeRight() {
-    Animated.timing(position, {
-      toValue: { x: SCREEN_WIDTH + 100, y: 0 },
-      duration: 300,
-      useNativeDriver: true,
-    }).start(() => nextCard('fire'))
-  }
-
-  function swipeLeft() {
-    Animated.timing(position, {
-      toValue: { x: -SCREEN_WIDTH - 100, y: 0 },
-      duration: 300,
-      useNativeDriver: true,
-    }).start(() => nextCard('skip'))
-  }
-
-  function nextCard(action: 'fire' | 'skip') {
-    if (action === 'fire') setFireCount(c => c + 1)
-    else setSkipCount(c => c + 1)
-
-    position.setValue({ x: 0, y: 0 })
-    swipeStamp.setValue(0)
-
-    const next = index + 1
-    if (next >= photos.length) {
-      setFinished(true)
-    } else {
-      setIndex(next)
-    }
-  }
-
   function restart() {
-    setIndex(0)
     setFireCount(0)
     setSkipCount(0)
-    setFinished(false)
     position.setValue({ x: 0, y: 0 })
+    fetchPhotos()
   }
 
   const rotate = position.x.interpolate({
@@ -172,13 +185,15 @@ export default function SwipeScreen() {
       <View style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Swipe review</Text>
-          <Text style={styles.headerSub}>Blankets & Wine</Text>
+          <Text style={styles.headerSub}>Give the best shotis a Moto</Text>
         </View>
 
         <View style={styles.finishedWrap}>
           <Ionicons name="flame" size={64} color={colors.accent} style={styles.finishedIcon} />
-          <Text style={styles.finishedTitle}>Reviewed!</Text>
-          <Text style={styles.finishedSub}>You went through all the shotis</Text>
+          <Text style={styles.finishedTitle}>{photos.length ? 'Reviewed!' : 'All caught up'}</Text>
+          <Text style={styles.finishedSub}>
+            {photos.length ? 'You went through all the shotis' : 'No new shotis to review. Check back after the next event.'}
+          </Text>
 
           <View style={styles.resultsRow}>
             <View style={styles.resultBox}>
@@ -198,7 +213,7 @@ export default function SwipeScreen() {
           </View>
 
           <TouchableOpacity style={styles.restartBtn} onPress={restart}>
-            <Text style={styles.restartBtnText}>Review again</Text>
+            <Text style={styles.restartBtnText}>Check for new shotis</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -216,7 +231,7 @@ export default function SwipeScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Swipe review</Text>
-        <Text style={styles.headerSub}>Blankets & Wine</Text>
+        <Text style={styles.headerSub} numberOfLines={1}>{current.event_name || 'Give the best shotis a Moto'}</Text>
       </View>
 
       {/* Progress */}
@@ -280,7 +295,7 @@ export default function SwipeScreen() {
                 </Text>
               </View>
             </View>
-            {current.caption && (
+            {!!current.caption && (
               <Text style={styles.cardCaption}>{current.caption}</Text>
             )}
           </View>

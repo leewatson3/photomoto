@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera'
 import { Image } from 'expo-image'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { useEffect, useRef, useState } from 'react'
+import { useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
     Alert,
     KeyboardAvoidingView, Platform, ScrollView,
@@ -12,8 +13,33 @@ import {
     View
 } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { showSheet } from '../components/Sheet'
+import { loadEvents } from '../lib/events'
+import { loadMyProfile } from '../lib/profiles'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
+
+type PostEvent = { id: string; name: string; live: boolean; mine: boolean }
+
+// Events a shoti can be posted to: live ones, and upcoming ones the user has a
+// ticket for or organizes. Live and own events first.
+async function loadPostEvents(): Promise<PostEvent[]> {
+  const [events, payments, { data: { session } }] = await Promise.all([
+    loadEvents().catch(() => []),
+    supabase.from('payments').select('event_id').eq('status', 'paid'),
+    supabase.auth.getSession(),
+  ])
+  const ticketEvents = new Set((payments.data ?? []).map((p) => p.event_id as string))
+  return events
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      live: e.status === 'live',
+      mine: ticketEvents.has(e.id) || e.organizerId === session?.user.id,
+    }))
+    .filter((e) => e.live || e.mine)
+    .sort((a, b) => Number(b.live && b.mine) - Number(a.live && a.mine) || Number(b.live) - Number(a.live))
+}
 
 type Mode = 'Photo' | 'Video' | 'Burst'
 type Screen = 'camera' | 'preview'
@@ -34,6 +60,27 @@ export default function CameraScreen() {
   const cameraRef = useRef<CameraView>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const zoomBase = useRef(0)
+  const params = useLocalSearchParams<{ eventId?: string }>()
+  const [postEvents, setPostEvents] = useState<PostEvent[]>([])
+  const [eventId, setEventId] = useState<string | null>(null)
+
+  // Refresh the event choices each time the tab opens; an event page can
+  // open the camera with its own id preselected.
+  useFocusEffect(useCallback(() => {
+    let alive = true
+    loadPostEvents().then((list) => {
+      if (!alive) return
+      setPostEvents(list)
+      setEventId((current) => {
+        if (params.eventId && list.some((e) => e.id === params.eventId)) return params.eventId
+        if (current && list.some((e) => e.id === current)) return current
+        return list.find((e) => e.live && e.mine)?.id ?? list.find((e) => e.live)?.id ?? null
+      })
+    })
+    return () => { alive = false }
+  }, [params.eventId]))
+
+  const postEvent = postEvents.find((e) => e.id === eventId) ?? null
 
   useEffect(() => {
     return () => {
@@ -157,8 +204,9 @@ export default function CameraScreen() {
         .from('photos')
         .getPublicUrl(fileName)
 
-      // Get user name
-      const name = user.user_metadata?.full_name ?? 'Photographer'
+      // Name from the profile, falling back to the sign-up name.
+      const profile = await loadMyProfile()
+      const name = profile?.display_name || user.user_metadata?.full_name || 'Photographer'
       const initials = name
         .split(' ')
         .map((n: string) => n[0])
@@ -174,7 +222,8 @@ export default function CameraScreen() {
           user_name: name,
           initials,
           caption: caption || null,
-          event_name: 'Blankets & Wine',
+          event_name: postEvent?.name ?? '',
+          event_id: postEvent?.id ?? null,
           image_url: publicUrl,
         })
 
@@ -236,12 +285,29 @@ export default function CameraScreen() {
             />
           </View>
 
-          {/* Event pill */}
+          {/* Event to post to */}
           <View style={styles.previewEventRow}>
-            <View style={styles.previewEventPill}>
-              <View style={styles.liveDot} />
-              <Text style={styles.previewEventText}>Blankets & Wine</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.previewEventPill}
+              onPress={() => showSheet({
+                title: 'Post to which event?',
+                message: postEvents.length ? undefined : 'Events you have tickets for, and live events, show up here.',
+                options: [
+                  ...postEvents.map((e) => ({
+                    label: e.live ? `${e.name} · live` : e.name,
+                    icon: (e.live ? 'radio-outline' : 'calendar-outline') as 'radio-outline' | 'calendar-outline',
+                    selected: e.id === eventId,
+                    onPress: () => setEventId(e.id),
+                  })),
+                  { label: 'No event', icon: 'close-circle-outline', selected: eventId === null, onPress: () => setEventId(null) },
+                ],
+              })}
+              accessibilityLabel="Choose event"
+            >
+              {postEvent?.live && <View style={styles.liveDot} />}
+              <Text style={styles.previewEventText}>{postEvent?.name ?? 'No event'}</Text>
+              <Ionicons name="chevron-down" size={14} color={colors.white} />
+            </TouchableOpacity>
           </View>
 
           {/* Caption */}
@@ -252,7 +318,7 @@ export default function CameraScreen() {
             value={caption}
             onChangeText={setCaption}
             multiline
-            maxLength={200}
+            maxLength={500}
           />
 
           {/* Post button */}
@@ -262,7 +328,7 @@ export default function CameraScreen() {
             disabled={uploading}
           >
             <Text style={styles.postBtnText}>
-              {uploading ? 'Posting...' : 'Post to event'}
+              {uploading ? 'Posting...' : postEvent ? 'Post to event' : 'Post to feed'}
             </Text>
           </TouchableOpacity>
 

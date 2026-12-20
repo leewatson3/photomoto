@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import {
   ActivityIndicator,
@@ -29,10 +29,8 @@ import colors from '../theme/colors'
 // security on public.events / public.ticket_tiers means a user can only ever
 // change their own events; mpesa-stk charges whatever price is stored.
 
-type EventForm = { name: string; venue: string; date: string; time: string; doorsNote: string }
 type TierForm = { name: string; price: string; quantity: string; description: string; perks: string }
 
-const EMPTY_EVENT: EventForm = { name: '', venue: '', date: '', time: '', doorsNote: '' }
 const EMPTY_TIER: TierForm = { name: '', price: '', quantity: '', description: '', perks: '' }
 
 function parsePrice(raw: string): number | null {
@@ -40,27 +38,13 @@ function parsePrice(raw: string): number | null {
   return Number.isInteger(n) && n >= 1 && n <= MAX_TRANSACTION ? n : null
 }
 
-// "2026-03-29" + "14:00" in the phone's local time zone.
-function parseStart(date: string, time: string): Date | null {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim())
-  const t = /^(\d{1,2}):(\d{2})$/.exec(time.trim())
-  if (!d || !t) return null
-  const [y, mo, da, h, mi] = [+d[1], +d[2], +d[3], +t[1], +t[2]]
-  if (h > 23 || mi > 59) return null
-  const start = new Date(y, mo - 1, da, h, mi)
-  // Rejects dates like 2026-02-31 that Date would roll over.
-  if (start.getFullYear() !== y || start.getMonth() !== mo - 1 || start.getDate() !== da) return null
-  return start
-}
-
 export default function SellScreen() {
   const router = useRouter()
+  const { addTierFor } = useLocalSearchParams<{ addTierFor?: string }>()
   const [events, setEvents] = useState<EventRow[]>([])
   const [remaining, setRemaining] = useState<Map<string, number | null>>(new Map())
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [showNewEvent, setShowNewEvent] = useState(false)
-  const [eventForm, setEventForm] = useState<EventForm>(EMPTY_EVENT)
   const [tierFormFor, setTierFormFor] = useState<string | null>(null)
   const [tierForm, setTierForm] = useState<TierForm>(EMPTY_TIER)
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({})
@@ -90,36 +74,13 @@ export default function SellScreen() {
 
   useFocusEffect(useCallback(() => { load() }, [load]))
 
-  async function createEvent() {
-    const name = eventForm.name.trim()
-    const venue = eventForm.venue.trim()
-    const start = parseStart(eventForm.date, eventForm.time)
-    if (!name || !venue) return Alert.alert('Hold on', 'Give your event a name and a venue.')
-    if (!start) return Alert.alert('Hold on', 'Enter the date as YYYY-MM-DD and the time as HH:MM (24-hour).')
-    if (start.getTime() < Date.now()) return Alert.alert('Hold on', 'The event start time is in the past.')
-
-    setSaving(true)
-    const { data, error } = await supabase
-      .from('events')
-      .insert({
-        name,
-        venue,
-        starts_at: start.toISOString(),
-        doors_note: eventForm.doorsNote.trim() || null,
-      })
-      .select('id')
-      .single()
-    setSaving(false)
-    if (error) {
-      console.log('event_create_failed', error.message)
-      return Alert.alert('Couldn’t create event', 'Please check the details and try again.')
-    }
-    setEventForm(EMPTY_EVENT)
-    setShowNewEvent(false)
-    // Straight to adding the first ticket type: events without one aren't listed.
-    setTierFormFor(data.id)
+  // Coming back from creating an event: open its first ticket form.
+  // (Adjusted during render rather than in an effect, as React recommends.)
+  const [openedFor, setOpenedFor] = useState<string | undefined>(undefined)
+  if (addTierFor && addTierFor !== openedFor) {
+    setOpenedFor(addTierFor)
+    setTierFormFor(addTierFor)
     setTierForm(EMPTY_TIER)
-    load()
   }
 
   async function addTier(event: EventRow) {
@@ -201,7 +162,7 @@ export default function SellScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <TouchableOpacity style={styles.backRow} onPress={() => router.back()}>
         <Ionicons name="chevron-back" size={20} color={colors.accent} />
-        <Text style={styles.backText}>Back to events</Text>
+        <Text style={styles.backText}>Back</Text>
       </TouchableOpacity>
 
       <Text style={styles.title}>Sell tickets</Text>
@@ -210,42 +171,13 @@ export default function SellScreen() {
         fee is added to each order.
       </Text>
 
-      {showNewEvent ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>New event</Text>
-          <Field label="Event name" value={eventForm.name} maxLength={120}
-            onChangeText={(name) => setEventForm((f) => ({ ...f, name }))} />
-          <Field label="Venue" value={eventForm.venue} maxLength={120}
-            onChangeText={(venue) => setEventForm((f) => ({ ...f, venue }))} />
-          <View style={styles.row}>
-            <Field label="Date" placeholder="2026-03-29" value={eventForm.date} style={styles.flex}
-              onChangeText={(date) => setEventForm((f) => ({ ...f, date }))} />
-            <Field label="Start time" placeholder="14:00" value={eventForm.time} style={styles.flex}
-              onChangeText={(time) => setEventForm((f) => ({ ...f, time }))} />
-          </View>
-          <Field label="Doors note (optional)" placeholder="Doors 2:00 PM" value={eventForm.doorsNote} maxLength={60}
-            onChangeText={(doorsNote) => setEventForm((f) => ({ ...f, doorsNote }))} />
-          <View style={styles.row}>
-            <TouchableOpacity style={[styles.secondaryBtn, styles.flex]}
-              onPress={() => { setShowNewEvent(false); setEventForm(EMPTY_EVENT) }}>
-              <Text style={styles.secondaryBtnText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.primaryBtn, styles.flex, saving && styles.disabled]}
-              onPress={createEvent} disabled={saving}>
-              <Text style={styles.primaryBtnText}>Create event</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      ) : (
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowNewEvent(true)}>
-          <Text style={styles.primaryBtnText}>+ New event</Text>
-        </TouchableOpacity>
-      )}
+      <TouchableOpacity style={styles.primaryBtn} onPress={() => router.push({ pathname: '/sell/[eventId]', params: { eventId: 'new' } })}>
+        <Text style={styles.primaryBtnText}>+ New event</Text>
+      </TouchableOpacity>
 
-      {events.length === 0 && !showNewEvent && (
+      {events.length === 0 && (
         <Text style={styles.empty}>You haven’t created any events yet.</Text>
       )}
-
       {events.map((event) => {
         const start = new Date(event.starts_at)
         const tiers = sortTiers(event.ticket_tiers)
@@ -255,6 +187,19 @@ export default function SellScreen() {
             <Text style={styles.meta}>
               {formatEventDate(start)} · {formatEventTime(start)} · {event.venue}
             </Text>
+            {event.latitude === null && (
+              <Text style={styles.warn}>No map pin yet: add one in Edit details so buyers get accurate directions.</Text>
+            )}
+            <View style={styles.row}>
+              <TouchableOpacity style={[styles.secondaryBtn, styles.flex]}
+                onPress={() => router.push({ pathname: '/sell/[eventId]', params: { eventId: event.id } })}>
+                <Text style={styles.secondaryBtnText}>Edit details</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.secondaryBtn, styles.flex]}
+                onPress={() => router.push({ pathname: '/event/[id]', params: { id: event.id } })}>
+                <Text style={styles.secondaryBtnText}>View page</Text>
+              </TouchableOpacity>
+            </View>
             {tiers.length > 0 && (
               <TouchableOpacity style={styles.scanBtn}
                 onPress={() => router.push({ pathname: '/gate/[eventId]', params: { eventId: event.id, name: event.name } })}>

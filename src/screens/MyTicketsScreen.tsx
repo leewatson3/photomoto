@@ -109,19 +109,25 @@ export default function MyTicketsScreen() {
               )}
             </View>
           }
-          renderItem={({ item }) => <TicketCard ticket={item} />}
+          renderItem={({ item }) => (
+            <TicketCard ticket={item}
+              onOpen={() => router.push({ pathname: '/event/[id]', params: { id: item.eventId } })}
+              onChat={() => router.push({ pathname: '/event/[id]/chat', params: { id: item.eventId } })} />
+          )}
         />
       )}
     </View>
   )
 }
 
-function TicketCard({ ticket }: { ticket: Ticket }) {
+function TicketCard({ ticket, onOpen, onChat }: { ticket: Ticket; onOpen: () => void; onChat: () => void }) {
   const start = ticket.startsAt ? parseDbTime(ticket.startsAt) : null
   const allIn = ticket.checkedIn >= ticket.quantity
   return (
     <View style={[styles.card, allIn && styles.cardUsed]}>
-      <Text style={styles.cardTitle}>{ticket.eventName}</Text>
+      <TouchableOpacity onPress={onOpen} accessibilityLabel={`Open ${ticket.eventName}`}>
+        <Text style={styles.cardTitle}>{ticket.eventName}</Text>
+      </TouchableOpacity>
       <Text style={styles.meta}>
         {[start && `${formatEventDate(start)} · ${formatEventTime(start)}`, ticket.venue].filter(Boolean).join(' · ')}
       </Text>
@@ -146,6 +152,16 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
               : ticket.quantity > 1 ? `Show at the gate · admits ${ticket.quantity}` : 'Show this at the gate'}
         </Text>
       </View>
+      <View style={styles.linkRow}>
+        <TouchableOpacity style={styles.linkBtn} onPress={onOpen}>
+          <Ionicons name="navigate-outline" size={15} color={colors.white} />
+          <Text style={styles.linkText}>Event & directions</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkBtn} onPress={onChat}>
+          <Ionicons name="chatbubbles-outline" size={15} color={colors.white} />
+          <Text style={styles.linkText}>Event chat</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   )
 }
@@ -157,6 +173,12 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '700', color: colors.white },
   list: { padding: 16, gap: 16, flexGrow: 1 },
   card: { backgroundColor: colors.nightMid, borderRadius: 16, padding: 16, gap: 4 },
+  linkRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  linkBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingVertical: 10, borderRadius: 12, backgroundColor: colors.nightLight,
+  },
+  linkText: { fontSize: 13, fontWeight: '700', color: colors.white },
   cardUsed: { opacity: 0.6 },
   cardTitle: { fontSize: 17, fontWeight: '700', color: colors.white },
   meta: { fontSize: 13, color: colors.stone },

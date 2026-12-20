@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { memo, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -22,7 +22,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import GradientRing from '../../src/components/GradientRing'
 import IridescentStar from '../../src/components/IridescentStar'
 import PhotoImage, { prefetchPhotos } from '../../src/components/PhotoImage'
+import { showSheet } from '../../src/components/Sheet'
+import { unreadCount } from '../../src/lib/dms'
+import { categoryInfo, loadEvents, type TicketEvent } from '../../src/lib/events'
+import { initialsOf, loadBlockedIds, loadMyProfile, myUserId, promptReport } from '../../src/lib/profiles'
 import { supabase } from '../../src/lib/supabase'
+import { fetchMyMotos, fetchMotoCounts, setMoto } from '../../src/lib/votes'
 import { timeAgo } from '../../src/lib/time'
 import colors from '../../src/theme/colors'
 import { AVATAR_TONES, RADIUS, SERIF, SHADOW, SUNSET, TAB_BAR_SPACE } from '../../src/theme/tokens'
@@ -36,29 +41,18 @@ const DEFAULT_ASPECT = 0.8
 const DOUBLE_TAP_MS = 280
 // Posts per request; more load as the user nears the end of the list.
 const PAGE_SIZE = 20
-const PHOTO_COLUMNS = 'id, user_name, initials, caption, event_name, image_url, created_at'
+const PHOTO_COLUMNS = 'id, user_id, user_name, initials, caption, event_name, event_id, image_url, created_at'
 
 type Photo = {
   id: string
+  user_id: string | null
+  event_id: string | null
   user_name: string
   initials: string
   caption: string | null
   event_name: string
   image_url: string | null
   created_at: string
-}
-
-const HIGHLIGHTS: { id: string; label: string; icon: ComponentProps<typeof Ionicons>['name'] }[] = [
-  { id: '1', label: 'Top shotis', icon: 'trophy' },
-  { id: '2', label: 'Opening', icon: 'musical-notes' },
-  { id: '3', label: 'Crowd', icon: 'people' },
-  { id: '4', label: 'Sunset', icon: 'sunny' },
-  { id: '5', label: 'Food', icon: 'fast-food' },
-  { id: '6', label: 'VIP', icon: 'star' },
-]
-
-function initialsOf(name: string): string {
-  return name.split(' ').filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2) || '?'
 }
 
 export default function FeedScreen() {
@@ -68,16 +62,49 @@ export default function FeedScreen() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [liked, setLiked] = useState<Set<string>>(new Set())
+  const [motos, setMotos] = useState<Map<string, number>>(new Map())
+  const [blocked, setBlocked] = useState<Set<string>>(new Set())
+  const [me, setMe] = useState<string | null>(null)
   const [myInitials, setMyInitials] = useState('?')
+  const [myAvatar, setMyAvatar] = useState<string | null>(null)
+  const [stories, setStories] = useState<TicketEvent[]>([])
+  const [unread, setUnread] = useState(0)
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const fetching = useRef(false)
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const name = session?.user?.user_metadata?.full_name
-      if (name) setMyInitials(initialsOf(name))
-    })
+  // Who I am, who I've blocked, unread messages and the events row: refreshed
+  // each time the feed opens.
+  useFocusEffect(useCallback(() => {
+    let alive = true
+    ;(async () => {
+      const uid = await myUserId()
+      const [profile, blockedIds, count, events, tickets] = await Promise.all([
+        loadMyProfile(),
+        loadBlockedIds(),
+        uid ? unreadCount(uid) : Promise.resolve(0),
+        loadEvents().catch(() => [] as TicketEvent[]),
+        supabase.from('payments').select('event_id').eq('status', 'paid'),
+      ])
+      if (!alive) return
+      setMe(uid)
+      if (profile?.display_name) setMyInitials(initialsOf(profile.display_name))
+      setMyAvatar(profile?.avatar_url ?? null)
+      setBlocked(blockedIds)
+      setUnread(count)
+      // Live events and ones I'm going to first, then the soonest others.
+      const going = new Set((tickets.data ?? []).map((p) => p.event_id as string))
+      const rank = (e: TicketEvent) => (e.status === 'live' ? 0 : going.has(e.id) ? 1 : 2)
+      setStories([...events].sort((a, b) => rank(a) - rank(b)).slice(0, 10))
+    })()
+    return () => { alive = false }
+  }, []))
+
+  // My Motos and the totals for a page of posts.
+  const loadVotes = useCallback(async (ids: string[], replace: boolean) => {
+    const [mine, counts] = await Promise.all([fetchMyMotos(ids), fetchMotoCounts(ids)])
+    setLiked((prev) => (replace ? mine : new Set([...prev, ...mine])))
+    setMotos((prev) => (replace ? counts : new Map([...prev, ...counts])))
   }, [])
 
   // Newest page; replaces the list so new posts appear after posting.
@@ -94,9 +121,10 @@ export default function FeedScreen() {
       setPhotos(data as Photo[])
       setHasMore(data.length === PAGE_SIZE)
       prefetchPhotos(data.slice(0, 3).map((p) => p.image_url))
+      loadVotes(data.map((p) => p.id), true)
     }
     setLoading(false)
-  }, [])
+  }, [loadVotes])
 
   async function loadMore() {
     if (fetching.current || !hasMore || loading) return
@@ -115,6 +143,7 @@ export default function FeedScreen() {
         return [...prev, ...(data as Photo[]).filter((p) => !seen.has(p.id))]
       })
       setHasMore(data.length === PAGE_SIZE)
+      loadVotes(data.map((p) => p.id), false)
     }
   }
 
@@ -127,15 +156,58 @@ export default function FeedScreen() {
     setRefreshing(false)
   }
 
-  const setLike = useCallback((id: string, value: boolean) => {
+  // Optimistic: the heart and count change at once and are put back if saving fails.
+  const applyLike = useCallback((id: string, value: boolean) => {
+    let changed = false
     setLiked((prev) => {
       if (prev.has(id) === value) return prev
+      changed = true
       const next = new Set(prev)
       if (value) next.add(id)
       else next.delete(id)
       return next
     })
+    return changed
   }, [])
+
+  const setLike = useCallback(async (id: string, value: boolean) => {
+    if (!applyLike(id, value)) return
+    setMotos((prev) => new Map(prev).set(id, Math.max(0, (prev.get(id) ?? 0) + (value ? 1 : -1))))
+    if (!(await setMoto(id, value))) {
+      applyLike(id, !value)
+      setMotos((prev) => new Map(prev).set(id, Math.max(0, (prev.get(id) ?? 0) + (value ? -1 : 1))))
+    }
+  }, [applyLike])
+
+  const openMenu = useCallback((item: Photo) => {
+    const mine = item.user_id !== null && item.user_id === me
+    showSheet({
+      title: item.caption || `Shoti by ${item.user_name}`,
+      options: mine
+        ? [{
+          label: 'Delete post', icon: 'trash-outline', destructive: true,
+          onPress: async () => {
+            const { error } = await supabase.from('photos').delete().eq('id', item.id)
+            if (!error) setPhotos((list) => list.filter((p) => p.id !== item.id))
+          },
+        }]
+        : [
+          ...(item.user_id ? [{
+            label: `View ${item.user_name}'s profile`, icon: 'person-outline' as const,
+            onPress: () => router.push({ pathname: '/user/[id]', params: { id: item.user_id! } }),
+          }] : []),
+          {
+            label: 'Report post', icon: 'flag-outline', destructive: true,
+            onPress: () => promptReport({
+              kind: 'photo', userId: item.user_id, targetId: item.id, name: item.user_name,
+              onBlocked: () => item.user_id && setBlocked((prev) => new Set(prev).add(item.user_id!)),
+            }),
+          },
+        ],
+    })
+  }, [me, router])
+
+  const visible = photos.filter((p) => !p.user_id || !blocked.has(p.user_id))
 
   // Built once and passed as an element: an inline component function here
   // would remount the whole row on every render.
@@ -144,7 +216,9 @@ export default function FeedScreen() {
       <TouchableOpacity style={styles.storyItem} onPress={() => router.push('/(tabs)/camera')}>
         <GradientRing size={70} seen>
           <View style={[styles.storyFill, { backgroundColor: colors.nightMid }]}>
-            <Text style={styles.storyInitials}>{myInitials}</Text>
+            {myAvatar
+              ? <PhotoImage uri={myAvatar} style={StyleSheet.absoluteFill} iconSize={20} />
+              : <Text style={styles.storyInitials}>{myInitials}</Text>}
           </View>
         </GradientRing>
         <LinearGradient colors={SUNSET} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={styles.addBadge}>
@@ -153,14 +227,26 @@ export default function FeedScreen() {
         <Text style={styles.storyLabel} numberOfLines={1}>Your shot</Text>
       </TouchableOpacity>
 
-      {HIGHLIGHTS.map((h, i) => (
-        <TouchableOpacity key={h.id} style={styles.storyItem} onPress={() => router.push('/(tabs)/highlights')}>
-          <GradientRing size={70}>
-            <View style={[styles.storyFill, { backgroundColor: AVATAR_TONES[i % AVATAR_TONES.length] }]}>
-              <Ionicons name={h.icon} size={24} color={colors.white} />
+      <TouchableOpacity style={styles.storyItem} onPress={() => router.push('/(tabs)/highlights')}>
+        <GradientRing size={70}>
+          <View style={[styles.storyFill, { backgroundColor: AVATAR_TONES[0] }]}>
+            <Ionicons name="trophy" size={24} color={colors.white} />
+          </View>
+        </GradientRing>
+        <Text style={styles.storyLabel} numberOfLines={1}>Top shotis</Text>
+      </TouchableOpacity>
+
+      {stories.map((e, i) => (
+        <TouchableOpacity key={e.id} style={styles.storyItem}
+          onPress={() => router.push({ pathname: '/event/[id]', params: { id: e.id } })}>
+          <GradientRing size={70} seen={e.status !== 'live'}>
+            <View style={[styles.storyFill, { backgroundColor: AVATAR_TONES[(i + 1) % AVATAR_TONES.length] }]}>
+              {e.coverUrl
+                ? <PhotoImage uri={e.coverUrl} style={StyleSheet.absoluteFill} iconSize={20} />
+                : <Ionicons name={categoryInfo(e.category).icon} size={24} color={colors.white} />}
             </View>
           </GradientRing>
-          <Text style={styles.storyLabel} numberOfLines={1}>{h.label}</Text>
+          <Text style={styles.storyLabel} numberOfLines={1}>{e.status === 'live' ? `● ${e.name}` : e.name}</Text>
         </TouchableOpacity>
       ))}
     </ScrollView>
@@ -177,13 +263,20 @@ export default function FeedScreen() {
         <TouchableOpacity onPress={() => router.push('/my-tickets')} style={styles.topIcon} accessibilityLabel="My tickets">
           <Ionicons name="ticket-outline" size={24} color={colors.white} />
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/johnte')} style={styles.topIcon} accessibilityLabel="Chat with Johnte">
-          <Ionicons name="chatbubble-ellipses-outline" size={24} color={colors.white} />
+        <TouchableOpacity onPress={() => router.push('/(tabs)/johnte')} style={styles.topIcon} accessibilityLabel="Ask Johnte">
+          <Ionicons name="sparkles-outline" size={23} color={colors.white} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.push('/messages')} style={styles.topIcon}
+          accessibilityLabel={unread ? `Messages, ${unread} unread` : 'Messages'}>
+          <Ionicons name="paper-plane-outline" size={23} color={colors.white} />
+          {unread > 0 && (
+            <View style={styles.badge}><Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text></View>
+          )}
         </TouchableOpacity>
       </View>
 
       <FlatList
-        data={photos}
+        data={visible}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={header}
@@ -193,10 +286,14 @@ export default function FeedScreen() {
             item={item}
             avatarColor={AVATAR_TONES[index % AVATAR_TONES.length]}
             isLiked={liked.has(item.id)}
+            motos={motos.get(item.id) ?? 0}
             onSetLike={setLike}
+            onMenu={openMenu}
+            onOpenUser={(uid) => router.push({ pathname: '/user/[id]', params: { id: uid } })}
+            onOpenEvent={(eid) => router.push({ pathname: '/event/[id]', params: { id: eid } })}
           />
         )}
-        extraData={liked}
+        extraData={[liked, motos]}
         initialNumToRender={3}
         maxToRenderPerBatch={4}
         windowSize={7}
@@ -211,7 +308,7 @@ export default function FeedScreen() {
             <View style={styles.emptyWrap}>
               <Ionicons name="camera-outline" size={56} color={colors.nightLight} />
               <Text style={styles.emptyTitle}>No shotis yet</Text>
-              <Text style={styles.emptySub}>Be the first to shoot at this event!</Text>
+              <Text style={styles.emptySub}>Be the first to post one from an event!</Text>
             </View>
           ) : undefined
         }
@@ -232,12 +329,20 @@ const PostCard = memo(function PostCard({
   item,
   avatarColor,
   isLiked,
+  motos,
   onSetLike,
+  onMenu,
+  onOpenUser,
+  onOpenEvent,
 }: {
   item: Photo
   avatarColor: string
   isLiked: boolean
+  motos: number
   onSetLike: (id: string, value: boolean) => void
+  onMenu: (item: Photo) => void
+  onOpenUser: (userId: string) => void
+  onOpenEvent: (eventId: string) => void
 }) {
   const [aspect, setAspect] = useState(DEFAULT_ASPECT)
   const lastTap = useRef(0)
@@ -268,7 +373,7 @@ const PostCard = memo(function PostCard({
   function share() {
     const text = [
       item.caption ? `“${item.caption}”` : null,
-      `${item.user_name} at ${item.event_name}, on PhotoMoto`,
+      item.event_name ? `${item.user_name} at ${item.event_name}, on PhotoMoto` : `${item.user_name} on PhotoMoto`,
       item.image_url,
     ].filter(Boolean).join('\n')
     Share.share({ message: text }).catch(() => {})
@@ -282,10 +387,13 @@ const PostCard = memo(function PostCard({
             <Text style={styles.postAvatarText}>{item.initials}</Text>
           </View>
         </GradientRing>
-        <View style={styles.flex}>
+        <TouchableOpacity style={styles.flex} disabled={!item.user_id} onPress={() => item.user_id && onOpenUser(item.user_id)}>
           <Text style={styles.postUser} numberOfLines={1}>{item.user_name}</Text>
-          <Text style={styles.postMeta} numberOfLines={1}>{item.event_name}</Text>
-        </View>
+          {item.event_name ? <Text style={styles.postMeta} numberOfLines={1}>{item.event_name}</Text> : null}
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => onMenu(item)} style={styles.actionBtn} accessibilityLabel="More options">
+          <Ionicons name="ellipsis-horizontal" size={20} color={colors.white} />
+        </TouchableOpacity>
       </View>
 
       <Pressable onPress={onPhotoPress}>
@@ -313,13 +421,21 @@ const PostCard = memo(function PostCard({
           <Ionicons name="paper-plane-outline" size={25} color={colors.white} />
         </TouchableOpacity>
         <View style={styles.flex} />
-        <LinearGradient colors={SUNSET} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.eventPill}>
-          <Ionicons name="location" size={11} color={colors.white} />
-          <Text style={styles.eventPillText} numberOfLines={1}>{item.event_name}</Text>
-        </LinearGradient>
+        {item.event_name ? (
+          <TouchableOpacity disabled={!item.event_id} onPress={() => item.event_id && onOpenEvent(item.event_id)}>
+            <LinearGradient colors={SUNSET} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.eventPill}>
+              <Ionicons name="location" size={11} color={colors.white} />
+              <Text style={styles.eventPillText} numberOfLines={1}>{item.event_name}</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      {isLiked && <Text style={styles.likedBy}>Liked by you</Text>}
+      {motos > 0 && (
+        <Text style={styles.likedBy}>
+          {motos} Moto{motos === 1 ? '' : 's'}{isLiked ? (motos === 1 ? ' · yours' : ' · including yours') : ''}
+        </Text>
+      )}
       {item.caption ? (
         <Text style={styles.caption}>
           <Text style={styles.captionUser}>{item.user_name} </Text>
@@ -338,6 +454,11 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 4 },
   wordmark: { fontFamily: SERIF, fontSize: 26, color: colors.white, letterSpacing: 0.3 },
   topIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  badge: {
+    position: 'absolute', top: 4, right: 2, minWidth: 16, height: 16, borderRadius: 8,
+    backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+  },
+  badgeText: { fontSize: 9, fontWeight: '800', color: colors.white },
 
   storiesRow: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14, gap: 12 },
   storyItem: { alignItems: 'center', gap: 6, width: 74 },

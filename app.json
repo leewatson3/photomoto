@@ -36,7 +36,20 @@
             "backgroundColor": "#000000"
           }
         }
-      ]
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "PhotoMoto uses your location to show events near you and to pin your event's venue."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PhotoMoto lets you choose a profile photo and event cover pictures from your library."
+        }
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,

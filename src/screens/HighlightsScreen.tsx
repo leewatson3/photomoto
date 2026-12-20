@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useEffect, useRef, useState } from 'react'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
     ActivityIndicator,
     Animated,
     Dimensions,
     ScrollView,
+    Share,
     StyleSheet, Text,
     TouchableOpacity,
     View
 } from 'react-native'
 import PhotoImage, { prefetchPhotos } from '../components/PhotoImage'
+import { loadBlockedIds } from '../lib/profiles'
 import { supabase } from '../lib/supabase'
 import { formatClock } from '../lib/time'
 import colors from '../theme/colors'
@@ -25,7 +28,16 @@ type Photo = {
   event_name: string
   image_url: string | null
   created_at: string
+  user_id: string | null
+  event_id: string | null
+  motos: number
 }
+
+const WINDOWS = [
+  { days: 7, label: 'This week' },
+  { days: 30, label: 'This month' },
+  { days: 365, label: 'This year' },
+] as const
 
 const AVATAR_COLORS = AVATAR_TONES
 const RANK_COLORS = ['#D4AF37', '#A8A9AD', '#CD7F32', '#5F5E5A', '#5F5E5A', '#5F5E5A']
@@ -39,62 +51,74 @@ export default function HighlightsScreen() {
   const [currentIndex, setCurrentIndex] = useState(0)
   const [viewMode, setViewMode] = useState<ViewMode>('reel')
   const [paused, setPaused] = useState(false)
-  const progressAnim = useRef(new Animated.Value(0)).current
+  const [days, setDays] = useState<number>(30)
+  const [progressAnim] = useState(() => new Animated.Value(0))
   const progressRef = useRef<Animated.CompositeAnimation | null>(null)
+  const router = useRouter()
   const SLIDE_DURATION = 4000
 
-  useEffect(() => {
-    fetchPhotos()
-  }, [])
+  // Ranked by Motos; refreshed when the tab opens so new votes show up.
+  const fetchPhotos = useCallback(async () => {
+    const [{ data, error }, blocked] = await Promise.all([
+      supabase.rpc('top_photos', { p_limit: 12, p_days: days }),
+      loadBlockedIds(),
+    ])
+    if (error) console.log('top_photos_failed', error.message)
+    const list = ((data ?? []) as Photo[]).filter((p) => !(p.user_id && blocked.has(p.user_id)))
+    setPhotos(list)
+    setCurrentIndex(0)
+    prefetchPhotos(list.slice(0, 2).map((p) => p.image_url))
+    setLoading(false)
+  }, [days])
 
+  useFocusEffect(useCallback(() => { fetchPhotos() }, [fetchPhotos]))
+
+  // Each slide runs its bar, then moves on (looping at the end).
   useEffect(() => {
-    if (photos.length > 0 && viewMode === 'reel' && !paused) {
-      startProgress()
-    }
-    return () => {
-      if (progressRef.current) progressRef.current.stop()
-    }
-  }, [currentIndex, photos, viewMode, paused])
+    if (photos.length === 0 || viewMode !== 'reel' || paused) return
+    progressAnim.setValue(0)
+    // Native driver: the bar animates on the UI thread, not via JS layout every frame.
+    const anim = Animated.timing(progressAnim, {
+      toValue: 1,
+      duration: SLIDE_DURATION,
+      useNativeDriver: true,
+    })
+    progressRef.current = anim
+    anim.start(({ finished }) => {
+      if (finished) setCurrentIndex((i) => (i + 1) % photos.length)
+    })
+    return () => anim.stop()
+  }, [currentIndex, photos, viewMode, paused, progressAnim])
 
   // Download the next photo while this one is showing.
   useEffect(() => {
     prefetchPhotos([photos[currentIndex + 1]?.image_url])
   }, [currentIndex, photos])
 
-  async function fetchPhotos() {
-    const { data, error } = await supabase
-      .from('photos')
-      .select('id, user_name, initials, caption, event_name, image_url, created_at')
-      .order('created_at', { ascending: false })
-      .limit(10)
-
-    if (!error && data) {
-      setPhotos(data)
-      prefetchPhotos(data.slice(0, 2).map((p) => p.image_url))
-    }
-    setLoading(false)
-  }
-
-  function startProgress() {
-    progressAnim.setValue(0)
-    // Native driver: the bar animates on the UI thread, not via JS layout every frame.
-    progressRef.current = Animated.timing(progressAnim, {
-      toValue: 1,
-      duration: SLIDE_DURATION,
-      useNativeDriver: true,
-    })
-    progressRef.current.start(({ finished }) => {
-      if (finished) nextSlide()
-    })
-  }
-
   function nextSlide() {
-    if (currentIndex < photos.length - 1) {
-      setCurrentIndex(i => i + 1)
-    } else {
-      setCurrentIndex(0)
-    }
+    setCurrentIndex((i) => (i + 1) % Math.max(1, photos.length))
   }
+
+  function share(photo: Photo) {
+    const text = [
+      photo.caption ? `“${photo.caption}”` : null,
+      `A top shoti by ${photo.user_name}${photo.event_name ? ` at ${photo.event_name}` : ''}, on PhotoMoto`,
+      photo.image_url,
+    ].filter(Boolean).join('\n')
+    Share.share({ message: text }).catch(() => {})
+  }
+
+  const windowLabel = WINDOWS.find((w) => w.days === days)?.label ?? 'Recent'
+  const windowPicker = (
+    <View style={styles.windowRow}>
+      {WINDOWS.map((w) => (
+        <TouchableOpacity key={w.days} onPress={() => { setLoading(true); setDays(w.days) }}
+          style={[styles.windowChip, days === w.days && styles.windowChipOn]}>
+          <Text style={[styles.windowChipText, days === w.days && styles.windowChipTextOn]}>{w.label}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  )
 
   function prevSlide() {
     if (currentIndex > 0) {
@@ -124,8 +148,9 @@ export default function HighlightsScreen() {
     return (
       <View style={styles.emptyWrap}>
         <Ionicons name="images-outline" size={56} color={colors.nightLight} />
-        <Text style={styles.emptyTitle}>No shotis yet</Text>
-        <Text style={styles.emptySub}>Take some photos and swipe to vote first!</Text>
+        <Text style={styles.emptyTitle}>No shotis {windowLabel.toLowerCase()}</Text>
+        <Text style={styles.emptySub}>Post from an event, or give shotis a Moto in Review.</Text>
+        {windowPicker}
       </View>
     )
   }
@@ -137,7 +162,7 @@ export default function HighlightsScreen() {
         <View style={styles.header}>
           <View>
             <Text style={styles.headerTitle}>Top shotis</Text>
-            <Text style={styles.headerSub}>Blankets & Wine · crowd ranked</Text>
+            <Text style={styles.headerSub}>{windowLabel} · ranked by Motos</Text>
           </View>
           <TouchableOpacity
             style={styles.viewToggle}
@@ -148,6 +173,7 @@ export default function HighlightsScreen() {
           </TouchableOpacity>
         </View>
 
+        {windowPicker}
         <ScrollView contentContainerStyle={styles.grid}>
           {photos.map((photo, i) => (
             <TouchableOpacity
@@ -170,7 +196,7 @@ export default function HighlightsScreen() {
               </View>
               <View style={styles.gridVotes}>
                 <Ionicons name="flame" size={10} color={colors.accent} />
-                <Text style={styles.gridVotesText}>{Math.max(10 - i * 1, 1) * 47}</Text>
+                <Text style={styles.gridVotesText}>{photo.motos}</Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -184,8 +210,9 @@ export default function HighlightsScreen() {
   const avatarColor = AVATAR_COLORS[currentIndex % AVATAR_COLORS.length]
   const rankColor = RANK_COLORS[currentIndex] ?? RANK_COLORS[3]
   const rankLabel = RANK_LABELS[currentIndex] ?? `${currentIndex + 1}`
-  const votes = Math.max(10 - currentIndex, 1) * 47
-  const votePct = Math.round((votes / 470) * 100)
+  const votes = current.motos
+  // Share of the top shoti's Motos, so #1 fills the bar.
+  const votePct = photos[0].motos > 0 ? Math.round((votes / photos[0].motos) * 100) : 0
 
   return (
     <View style={styles.container}>
@@ -229,7 +256,9 @@ export default function HighlightsScreen() {
         <View style={styles.reelHeader}>
           <View style={styles.reelEventPill}>
             <Ionicons name="star" size={11} color={colors.white} />
-            <Text style={styles.reelEventPillText}>Top shotis · Blankets & Wine</Text>
+            <Text style={styles.reelEventPillText} numberOfLines={1}>
+              Top shotis · {current.event_name || windowLabel}
+            </Text>
           </View>
           <View style={styles.reelActions}>
             <TouchableOpacity style={styles.reelIconBtn} onPress={togglePause}>
@@ -263,7 +292,7 @@ export default function HighlightsScreen() {
             <View style={styles.voteBarLeft}>
               <Ionicons name="flame" size={15} color={colors.accent} />
               <Text style={styles.voteCount}>{votes.toLocaleString()}</Text>
-              <Text style={styles.voteLabel}> Moto votes</Text>
+              <Text style={styles.voteLabel}> Moto{votes === 1 ? '' : 's'}</Text>
             </View>
             <Text style={styles.votePct}>{votePct}%</Text>
           </View>
@@ -291,11 +320,20 @@ export default function HighlightsScreen() {
 
         {/* CTA buttons */}
         <View style={styles.ctaRow}>
-          <TouchableOpacity style={styles.ctaSave}>
-            <Ionicons name="download-outline" size={16} color={colors.nightMid} />
-            <Text style={styles.ctaSaveText}>Save photo</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.ctaShare}>
+          {current.event_id ? (
+            <TouchableOpacity style={styles.ctaSave}
+              onPress={() => router.push({ pathname: '/event/[id]', params: { id: current.event_id! } })}>
+              <Ionicons name="calendar-outline" size={16} color={colors.nightMid} />
+              <Text style={styles.ctaSaveText}>See the event</Text>
+            </TouchableOpacity>
+          ) : current.user_id ? (
+            <TouchableOpacity style={styles.ctaSave}
+              onPress={() => router.push({ pathname: '/user/[id]', params: { id: current.user_id! } })}>
+              <Ionicons name="person-outline" size={16} color={colors.nightMid} />
+              <Text style={styles.ctaSaveText}>See their shotis</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity style={styles.ctaShare} onPress={() => share(current)}>
             <Ionicons name="share-outline" size={16} color={colors.white} />
             <Text style={styles.ctaShareText}>Share</Text>
           </TouchableOpacity>
@@ -372,6 +410,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  windowRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  windowChip: {
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99,
+    borderWidth: 1, borderColor: colors.nightLight,
+  },
+  windowChipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  windowChipText: { fontSize: 12, color: colors.stone, fontWeight: '600' },
+  windowChipTextOn: { color: colors.white },
   viewToggleText: {
     fontSize: 12,
     fontWeight: '600',

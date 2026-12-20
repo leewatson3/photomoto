@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
+import { FunctionsHttpError } from '@supabase/supabase-js'
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import {
   ActivityIndicator, Dimensions,
@@ -11,7 +12,12 @@ import {
   View
 } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
+import { useSettings, type Settings } from '../lib/settings'
+import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
+
+// Johnte: an AI guide (the johnte-chat Edge Function) that answers from the
+// app's real upcoming events and the user's own tickets.
 
 const SCREEN_WIDTH = Dimensions.get('window').width
 
@@ -20,111 +26,115 @@ type Message = {
   role: 'johnte' | 'user'
   text: string
   time: string
+  // Local notices (errors, the greeting) are shown but not sent as history.
+  local?: boolean
 }
 
-const QUICK_REPLIES: { icon: ComponentProps<typeof Ionicons>['name']; label: string }[] = [
-  { icon: 'musical-notes-outline', label: 'Events this weekend?' },
-  { icon: 'ticket-outline', label: 'My tickets' },
-  { icon: 'camera-outline', label: 'How to upload shotis' },
-  { icon: 'flame-outline', label: 'What is Moto?' },
-  { icon: 'map-outline', label: 'Navigate the app' },
-]
+type Language = Settings['johnteLanguage']
 
-function now() {
+const QUICK_REPLIES: Record<Language, { icon: ComponentProps<typeof Ionicons>['name']; label: string }[]> = {
+  en: [
+    { icon: 'musical-notes-outline', label: 'What’s on this weekend?' },
+    { icon: 'ticket-outline', label: 'Which tickets do I have?' },
+    { icon: 'cash-outline', label: 'Events under KES 1,000' },
+    { icon: 'navigate-outline', label: 'How do I get directions?' },
+    { icon: 'chatbubbles-outline', label: 'How does event chat work?' },
+  ],
+  sw: [
+    { icon: 'musical-notes-outline', label: 'Kuna nini wikendi hii?' },
+    { icon: 'ticket-outline', label: 'Nina tiketi gani?' },
+    { icon: 'cash-outline', label: 'Matukio chini ya KES 1,000' },
+    { icon: 'navigate-outline', label: 'Nitafikaje kwa event?' },
+    { icon: 'chatbubbles-outline', label: 'Chat ya event inafanyaje kazi?' },
+  ],
+  sheng: [
+    { icon: 'musical-notes-outline', label: 'Weekend hii kuna nini?' },
+    { icon: 'ticket-outline', label: 'Niko na tickets gani?' },
+    { icon: 'cash-outline', label: 'Events chini ya 1K' },
+    { icon: 'navigate-outline', label: 'Nafika aje kwa event?' },
+    { icon: 'chatbubbles-outline', label: 'Event chat iko aje?' },
+  ],
+}
+
+const GREETING: Record<Language, string> = {
+  en: 'Hi, I’m Johnte, your PhotoMoto guide. Ask me what’s on, what fits your budget, how to get there, or anything about your tickets.',
+  sw: 'Habari! Mimi ni Johnte, msaidizi wako wa PhotoMoto. Niulize kuhusu matukio, bei, jinsi ya kufika, au tiketi zako.',
+  sheng: 'Sema! Mimi ni Johnte, guide yako ya PhotoMoto. Niulize kuna nini, bei, venue iko wapi, ama tickets zako.',
+}
+
+const PLACEHOLDER: Record<Language, string> = {
+  en: 'Ask Johnte anything...',
+  sw: 'Muulize Johnte chochote...',
+  sheng: 'Uliza Johnte chochote...',
+}
+
+const ERRORS: Record<string, string> = {
+  not_configured: 'Johnte isn’t switched on yet. Try again later.',
+  daily_limit: 'That’s all the questions for today. Johnte will be back tomorrow.',
+  busy: 'Johnte is busy right now. Try again in a minute.',
+  ai_unavailable: 'Johnte couldn’t answer just now. Try again in a minute.',
+  invalid_messages: 'Something went wrong with that message. Try asking again.',
+  unauthorized: 'You’re signed out. Log in again to chat with Johnte.',
+}
+
+function clock() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-const WELCOME: Message = {
-  id: '0',
-  role: 'johnte',
-  text: "Sema! 👋 Mimi ni Johnte, your PhotoMoto guide.\n\nNikusaidie na nini leo? Ask me about events, tickets, shotis — chochote!",
-  time: now(),
-}
-
-function getJohnteReply(msg: string): string {
-  if (msg.includes('event') || msg.includes('weekend') || msg.includes('gani')) {
-    return "Poa! This weekend tuna:\n\n🎵 Blankets & Wine — Sat 29 Mar, Ngong Racecourse, KES 1,500\n\n🎶 Koroga Festival — Sun 30 Mar, Arboretum, KES 800\n\nUnataka ticket ya which one? 🎟️"
+async function askJohnte(history: Message[], language: Language): Promise<{ reply?: string; error?: string }> {
+  const messages = history
+    .filter((m) => !m.local)
+    .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text }))
+  const { data, error } = await supabase.functions.invoke('johnte-chat', { body: { messages, language } })
+  if (error) {
+    let code = 'ai_unavailable'
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null)
+      if (body?.error) code = body.error
+    }
+    return { error: code }
   }
-  if (msg.includes('ticket') || msg.includes('buy') || msg.includes('nunua')) {
-    return "Fiti! Tickets ziko kwa Events tab 🎟️\n\nTap Events → chagua event → select tier yako → Pay na M-Pesa. Rahisi sana! 💚"
-  }
-  if (msg.includes('upload') || msg.includes('shoti') || msg.includes('photo') || msg.includes('picha')) {
-    return "Maze ni easy! 📸\n\n1. Tap Shoot tab chini\n2. Point camera yako\n3. Tap shutter button\n4. Add caption yako\n5. Tap 'Post to event' 🔥\n\nShoti yako itaonekana kwa feed mara moja!"
-  }
-  if (msg.includes('moto') || msg.includes('swipe') || msg.includes('review')) {
-    return "Moto ni 🔥 — means you love the shoti!\n\nKwa Review tab, swipe RIGHT kwa shotis unazopenda (Moto!), swipe LEFT kwa unapenda skip.\n\nTop shotis zinaenda kwa Highlights reel — mob votes decide! 🏆"
-  }
-  if (msg.includes('navigate') || msg.includes('help') || msg.includes('app') || msg.includes('how')) {
-    return "PhotoMoto ina tabs 4 chini:\n\n🏠 Feed — see all shotis from events\n📸 Shoot — take your own shotis\n🎟️ Events — buy tickets\n❤️ Review — swipe to vote\n\nProfile yako iko top right — tap circle yako! 👆"
-  }
-  if (msg.includes('highlight') || msg.includes('reel') || msg.includes('top')) {
-    return "Highlights reel inashow top shotis from events — ranked by mob votes! 🏆\n\nTap circles za stories kwa Feed screen ku-access highlights. Auto-plays kama Instagram stories!"
-  }
-  if (msg.includes('mpesa') || msg.includes('pay') || msg.includes('lipa')) {
-    return "M-Pesa payment ni rahisi sana! 💚\n\n1. Chagua ticket yako\n2. Enter Safaricom number yako\n3. Pata STK push kwa simu\n4. Enter PIN yako\n5. Ticket confirmed! QR code itakuja mara moja 🎟️"
-  }
-  if (msg.includes('hujambo') || msg.includes('sema') || msg.includes('niaje') || msg.includes('hello') || msg.includes('hi')) {
-    return "Sema sema! 👋 Niko fiti, wewe je?\n\nNikusaidie na nini leo? Events, tickets, shotis — just ask! 🔥"
-  }
-  if (msg.includes('asante') || msg.includes('thanks') || msg.includes('thank')) {
-    return "Poa sana! 🙌 Ukihitaji msaada wowote, niko hapa. PhotoMoto moto daima! 🔥"
-  }
-  if (msg.includes('profile') || msg.includes('account') || msg.includes('akaunti')) {
-    return "Profile yako iko top right — tap orange circle yenye initials zako! 👆\n\nUnaona shotis zako, moto votes, na events uliohudhuria. Unaweza pia logout kutoka hapo."
-  }
-  if (msg.includes('camera') || msg.includes('video') || msg.includes('record')) {
-    return "Camera ina modes tatu! 🎬\n\n📸 Photo — one tap, instant shoti\n🎥 Video — 3 second boomerang\n💥 Burst — multiple shots\n\nPinch kwa zoom, tap 🔄 ku-flip camera!"
-  }
-  if (msg.includes('feed') || msg.includes('scroll') || msg.includes('see')) {
-    return "Feed inashow shotis zote kutoka event ya sasa! 🏠\n\nScroll chini kuona zaidi. Tap ❤️ ku-like, 💾 ku-save, ↗️ ku-share.\n\nStories circles kwa top zinaenda kwa highlights!"
-  }
-
-  const defaults = [
-    "Maze, swali zuri! 🤔 Lakini bado najifunza. Jaribu kuniuliza kuhusu events, tickets, au shotis — hapo niko fiti! 💪",
-    "Poa! Siwezi kujibu hiyo sasa hivi, lakini nikisaidiwa na events, tickets na shotis — niko 100%! 🔥",
-    "Eeh maze! Hiyo ni ngumu kidogo. Try kuniuliza jinsi ya upload shoti au buy ticket — hapo naweza kusaidia! 😄",
-    "Sawa sawa! Kwa sasa ninajua kuhusu PhotoMoto tu — events, tickets, shotis na navigation. Niulize kitu kuhusu hivyo! 🎵",
-  ]
-  return defaults[Math.floor(Math.random() * defaults.length)]
+  return { reply: typeof data?.reply === 'string' ? data.reply : undefined }
 }
 
 export default function JohnteScreen() {
-  const [messages, setMessages] = useState<Message[]>([WELCOME])
+  const { johnteLanguage: language } = useSettings()
+  const [messages, setMessages] = useState<Message[]>(() => [
+    { id: 'greeting', role: 'johnte', text: GREETING[language], time: clock(), local: true },
+  ])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const scrollRef = useRef<ScrollViewInstance>(null)
+  const nextId = useRef(1)
 
   useEffect(() => {
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)
-  }, [messages])
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100)
+    return () => clearTimeout(timer)
+  }, [messages, loading])
 
   async function sendMessage(text?: string) {
-    const msg = text ?? input.trim()
-    if (!msg) return
+    const msg = (text ?? input).trim()
+    if (!msg || loading) return
     setInput('')
 
-    const userMsg: Message = {
-      id: Date.now().toString(),
-      role: 'user',
-      text: msg,
-      time: now(),
-    }
-
-    setMessages(prev => [...prev, userMsg])
+    const userMsg: Message = { id: `m${nextId.current++}`, role: 'user', text: msg, time: clock() }
+    const history = [...messages, userMsg]
+    setMessages(history)
     setLoading(true)
 
-    await new Promise(resolve => setTimeout(resolve, 800))
-
-    const reply = getJohnteReply(msg.toLowerCase())
-
-    setMessages(prev => [...prev, {
-      id: (Date.now() + 1).toString(),
-      role: 'johnte',
-      text: reply,
-      time: now(),
-    }])
-
+    const { reply, error } = await askJohnte(history, language)
     setLoading(false)
+    setMessages((prev) => [...prev, {
+      id: `m${nextId.current++}`,
+      role: 'johnte',
+      text: reply ?? ERRORS[error ?? ''] ?? ERRORS.ai_unavailable,
+      time: clock(),
+      local: !reply,
+    }])
+  }
+
+  function clearChat() {
+    setMessages([{ id: `m${nextId.current++}`, role: 'johnte', text: GREETING[language], time: clock(), local: true }])
   }
 
   return (
@@ -139,16 +149,18 @@ export default function JohnteScreen() {
         <View style={styles.avatarWrap}>
           <View style={styles.avatarRing}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>J</Text>
+              <Ionicons name="sparkles" size={24} color={colors.white} />
             </View>
-          </View>
-          <View style={styles.onlineBadge}>
-            <View style={styles.onlineDot} />
-            <Text style={styles.onlineText}>Online</Text>
           </View>
         </View>
         <Text style={styles.heroName}>Johnte</Text>
-        <Text style={styles.heroSub}>Your PhotoMoto AI guide · Speaks Sheng 🇰🇪</Text>
+        <Text style={styles.heroSub}>AI guide · knows today’s events and your tickets</Text>
+        {messages.length > 1 && (
+          <TouchableOpacity style={styles.clearBtn} onPress={clearChat} accessibilityLabel="Start a new chat">
+            <Ionicons name="refresh" size={14} color={colors.stone} />
+            <Text style={styles.clearText}>New chat</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView
@@ -156,6 +168,7 @@ export default function JohnteScreen() {
         style={styles.messages}
         contentContainerStyle={styles.messagesContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {messages.map((msg, index) => {
           const isJohnte = msg.role === 'johnte'
@@ -170,14 +183,14 @@ export default function JohnteScreen() {
               ]}>
                 {isJohnte && (
                   <View style={[styles.msgAvatar, !showAvatar && styles.msgAvatarHidden]}>
-                    {showAvatar && <Text style={styles.msgAvatarText}>J</Text>}
+                    {showAvatar && <Ionicons name="sparkles" size={13} color={colors.white} />}
                   </View>
                 )}
                 <View style={[
                   styles.bubble,
                   isJohnte ? styles.bubbleJohnte : styles.bubbleUser,
                 ]}>
-                  <Text style={[
+                  <Text selectable style={[
                     styles.bubbleText,
                     !isJohnte && styles.bubbleTextUser,
                   ]}>
@@ -199,12 +212,12 @@ export default function JohnteScreen() {
           <View style={styles.messageGroup}>
             <View style={styles.messageRow}>
               <View style={styles.msgAvatar}>
-                <Text style={styles.msgAvatarText}>J</Text>
+                <Ionicons name="sparkles" size={13} color={colors.white} />
               </View>
               <View style={[styles.bubble, styles.bubbleJohnte, styles.bubbleTyping]}>
                 <View style={styles.typingWrap}>
                   <ActivityIndicator size="small" color={colors.stone} />
-                  <Text style={styles.typingText}>Johnte anaandika...</Text>
+                  <Text style={styles.typingText}>Johnte is typing...</Text>
                 </View>
               </View>
             </View>
@@ -218,12 +231,14 @@ export default function JohnteScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.quickReplies}
         style={styles.quickRepliesWrap}
+        keyboardShouldPersistTaps="handled"
       >
-        {QUICK_REPLIES.map((q) => (
+        {QUICK_REPLIES[language].map((q) => (
           <TouchableOpacity
             key={q.label}
             style={styles.quickReply}
             onPress={() => sendMessage(q.label)}
+            disabled={loading}
           >
             <Ionicons name={q.icon} size={14} color={colors.accent} />
             <Text style={styles.quickReplyText}>{q.label}</Text>
@@ -235,20 +250,19 @@ export default function JohnteScreen() {
         <View style={styles.inputWrap}>
           <TextInput
             style={styles.input}
-            placeholder="Uliza Johnte chochote..."
+            placeholder={PLACEHOLDER[language]}
             placeholderTextColor={colors.stone}
             value={input}
             onChangeText={setInput}
-            onSubmitEditing={() => sendMessage()}
-            returnKeyType="send"
             multiline
-            maxLength={500}
+            maxLength={1000}
           />
         </View>
         <TouchableOpacity
           style={[styles.sendBtn, (!input.trim() || loading) && styles.sendBtnDisabled]}
           onPress={() => sendMessage()}
           disabled={!input.trim() || loading}
+          accessibilityLabel="Send"
         >
           <Ionicons name="send" size={16} color={colors.white} />
         </TouchableOpacity>
@@ -336,6 +350,11 @@ const styles = StyleSheet.create({
     color: colors.white,
     marginBottom: 3,
   },
+  clearBtn: {
+    position: 'absolute', top: 12, right: 14, flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99, backgroundColor: colors.night,
+  },
+  clearText: { fontSize: 11, fontWeight: '600', color: colors.stone },
   heroSub: {
     fontSize: 12,
     color: colors.stone,

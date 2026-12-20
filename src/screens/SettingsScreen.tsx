@@ -21,6 +21,7 @@ import Avatar from '../components/Avatar'
 import ScreenHeader from '../components/ScreenHeader'
 import { showSheet } from '../components/Sheet'
 import { loadMyProfile, updateMyProfile, type DmPolicy, type Profile } from '../lib/profiles'
+import { JOHNTE_ENABLED } from '../lib/features'
 import { updateSettings, useSettings, type EventSort, type JohnteLanguage, type MapsApp } from '../lib/settings'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
@@ -165,12 +166,14 @@ export default function SettingsScreen() {
             onPress={() => Linking.openSettings()} last />
         </Section>
 
-        <Section title="Johnte">
-          <Item icon="language-outline" tint={colors.violet} label="Johnte replies in"
-            value={LANGUAGE_LABELS[settings.johnteLanguage]}
-            onPress={() => pick('Johnte replies in', LANGUAGE_LABELS, settings.johnteLanguage, (v) => updateSettings({ johnteLanguage: v }))} />
-          <Item icon="sparkles-outline" tint={colors.gold} label="Chat with Johnte" onPress={() => router.push('/(tabs)/johnte')} last />
-        </Section>
+        {JOHNTE_ENABLED && (
+          <Section title="Johnte">
+            <Item icon="language-outline" tint={colors.violet} label="Johnte replies in"
+              value={LANGUAGE_LABELS[settings.johnteLanguage]}
+              onPress={() => pick('Johnte replies in', LANGUAGE_LABELS, settings.johnteLanguage, (v) => updateSettings({ johnteLanguage: v }))} />
+            <Item icon="sparkles-outline" tint={colors.gold} label="Chat with Johnte" onPress={() => router.push('/(tabs)/johnte')} last />
+          </Section>
+        )}
 
         <Section title="Account">
           <Item icon="mail-outline" tint={colors.stone} label="Email" value={email} />

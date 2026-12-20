@@ -15,6 +15,7 @@ import {
 import GradientRing from '../components/GradientRing'
 import PhotoImage from '../components/PhotoImage'
 import { unreadCount } from '../lib/dms'
+import { JOHNTE_ENABLED } from '../lib/features'
 import { initialsOf, loadProfile as loadPublicProfile } from '../lib/profiles'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
@@ -175,9 +176,11 @@ export default function ProfileScreen() {
           onPress={() => router.push({ pathname: '/(tabs)/explore', params: { show: 'saved' } })} />
         <MenuItem icon="star-outline" tint={colors.gold} label="Top shotis"
           onPress={() => router.push('/(tabs)/highlights')} />
-        <MenuItem icon="sparkles-outline" tint={colors.violet} label="Ask Johnte"
-          badge={<View style={styles.aiBadge}><Text style={styles.aiBadgeText}>AI</Text></View>}
-          onPress={() => router.push('/(tabs)/johnte')} />
+        {JOHNTE_ENABLED && (
+          <MenuItem icon="sparkles-outline" tint={colors.violet} label="Ask Johnte"
+            badge={<View style={styles.aiBadge}><Text style={styles.aiBadgeText}>AI</Text></View>}
+            onPress={() => router.push('/(tabs)/johnte')} />
+        )}
         <MenuItem icon="settings-outline" tint={colors.sky} label="Settings" onPress={() => router.push('/settings')} />
         <MenuItem icon="log-out-outline" tint={colors.coral} label="Log out" onPress={handleLogout} last />
       </View>

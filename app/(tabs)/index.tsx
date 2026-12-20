@@ -24,6 +24,7 @@ import IridescentStar from '../../src/components/IridescentStar'
 import PhotoImage, { prefetchPhotos } from '../../src/components/PhotoImage'
 import { showSheet } from '../../src/components/Sheet'
 import { unreadCount } from '../../src/lib/dms'
+import { JOHNTE_ENABLED } from '../../src/lib/features'
 import { categoryInfo, loadEvents, type TicketEvent } from '../../src/lib/events'
 import { initialsOf, loadBlockedIds, loadMyProfile, myUserId, promptReport } from '../../src/lib/profiles'
 import { supabase } from '../../src/lib/supabase'
@@ -263,9 +264,11 @@ export default function FeedScreen() {
         <TouchableOpacity onPress={() => router.push('/my-tickets')} style={styles.topIcon} accessibilityLabel="My tickets">
           <Ionicons name="ticket-outline" size={24} color={colors.white} />
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/johnte')} style={styles.topIcon} accessibilityLabel="Ask Johnte">
-          <Ionicons name="sparkles-outline" size={23} color={colors.white} />
-        </TouchableOpacity>
+        {JOHNTE_ENABLED && (
+          <TouchableOpacity onPress={() => router.push('/(tabs)/johnte')} style={styles.topIcon} accessibilityLabel="Ask Johnte">
+            <Ionicons name="sparkles-outline" size={23} color={colors.white} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity onPress={() => router.push('/messages')} style={styles.topIcon}
           accessibilityLabel={unread ? `Messages, ${unread} unread` : 'Messages'}>
           <Ionicons name="paper-plane-outline" size={23} color={colors.white} />

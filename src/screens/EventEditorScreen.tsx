@@ -96,8 +96,8 @@ export default function EventEditorScreen() {
       mode,
       is24Hour: false,
       minimumDate: mode === 'date' ? new Date() : undefined,
-      onChange: (e, d) => {
-        if (e.type !== 'set' || !d) return
+      onValueChange: (_, d) => {
+        if (!d) return
         const next = new Date(start)
         if (mode === 'date') next.setFullYear(d.getFullYear(), d.getMonth(), d.getDate())
         else next.setHours(d.getHours(), d.getMinutes(), 0, 0)
@@ -261,7 +261,7 @@ export default function EventEditorScreen() {
             <View style={styles.iosPicker}>
               <DateTimePicker value={start} mode="datetime" display="compact" themeVariant="dark"
                 minimumDate={isNew ? new Date() : undefined}
-                onChange={(_, d) => { if (d) setStart(d) }} />
+                onValueChange={(_, d) => setStart(d)} />
             </View>
           )}
           {hasSales && <Text style={styles.warn}>Tickets are sold for this event. If you change the time, post an update so buyers know.</Text>}

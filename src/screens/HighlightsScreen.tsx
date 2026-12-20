@@ -481,7 +481,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   reelEventPill: {
-    backgroundColor: 'rgba(91,104,242,0.85)',
+    backgroundColor: 'rgba(232,64,123,0.85)',
     borderRadius: 99,
     paddingHorizontal: 12,
     paddingVertical: 5,

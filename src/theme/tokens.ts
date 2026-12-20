@@ -1,12 +1,14 @@
 import { Platform } from 'react-native'
 
-// Soft pink → periwinkle → gold, for the logo, the Shoot button and rings.
-export const IRIDESCENT = ['#FF9AD5', '#9DB4FF', '#FFD98A'] as const
+// Warm-to-purple sunset: story rings, the logo, the Shoot button, primary buttons.
+export const SUNSET = ['#FFB547', '#FF6B5B', '#E8407B', '#8B5CF6'] as const
+// Cooler blend for secondary highlights.
+export const AURORA = ['#4CA8FF', '#8B5CF6', '#E8407B'] as const
 
 // Light serif for the wordmark and large titles; system fonts, no download.
 export const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' })
 
-export const RADIUS = { card: 28, tile: 18, pill: 999 } as const
+export const RADIUS = { card: 24, tile: 18, pill: 999 } as const
 
 // Room the floating tab bar takes at the bottom of each tab screen.
 export const TAB_BAR_SPACE = 104
@@ -17,5 +19,5 @@ export const SHADOW = Platform.select({
   default: { elevation: 12 },
 })
 
-// Muted, cool avatar backgrounds (white initials stay readable on each).
-export const AVATAR_TONES = ['#3B4170', '#2D5550', '#5A3F6B', '#5C4A2E', '#2F4766', '#5E3446'] as const
+// Colourful avatar backgrounds, deep enough for white initials.
+export const AVATAR_TONES = ['#C2306A', '#7047D6', '#D9503B', '#14967A', '#2F7FD6', '#C27B1F'] as const

@@ -5,7 +5,7 @@ import type { ComponentProps } from 'react'
 import { Platform, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import colors from '../theme/colors'
-import { IRIDESCENT, RADIUS, SHADOW } from '../theme/tokens'
+import { SUNSET, RADIUS, SHADOW } from '../theme/tokens'
 import Glass from './Glass'
 
 type IconName = ComponentProps<typeof Ionicons>['name']
@@ -44,8 +44,8 @@ export default function GlassTabBar({ state, emitter, navigateToTab }: TabBarPro
             return (
               <TouchableOpacity key={item.route} onPress={() => go(item.route)} style={styles.centerHit}
                 accessibilityRole="button" accessibilityLabel={item.label}>
-                <LinearGradient colors={IRIDESCENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.centerBtn}>
-                  <Ionicons name="camera" size={24} color={colors.night} />
+                <LinearGradient colors={SUNSET} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={styles.centerBtn}>
+                  <Ionicons name="camera" size={24} color={colors.white} />
                 </LinearGradient>
               </TouchableOpacity>
             )
@@ -72,11 +72,11 @@ const styles = StyleSheet.create({
   },
   item: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 5 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'transparent' },
-  dotOn: { backgroundColor: colors.white },
+  dotOn: { backgroundColor: colors.accent },
   centerHit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   centerBtn: {
     width: 52, height: 52, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center',
-    shadowColor: IRIDESCENT[1], shadowOpacity: 0.8, shadowRadius: 14, shadowOffset: { width: 0, height: 0 },
+    shadowColor: SUNSET[2], shadowOpacity: 0.9, shadowRadius: 14, shadowOffset: { width: 0, height: 0 },
     elevation: 10,
   },
 })

@@ -844,7 +844,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   perkPillActive: {
-    backgroundColor: 'rgba(91,104,242,0.2)',
+    backgroundColor: 'rgba(232,64,123,0.2)',
   },
   perkText: {
     fontSize: 10,
@@ -897,7 +897,7 @@ const styles = StyleSheet.create({
   },
   selectTierCardActive: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(91,104,242,0.08)',
+    backgroundColor: 'rgba(232,64,123,0.08)',
   },
   selectTierLeft: {
     flexDirection: 'row',
@@ -1212,7 +1212,7 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   failIcon: {
-    backgroundColor: 'rgba(91,104,242,0.15)',
+    backgroundColor: 'rgba(232,64,123,0.15)',
   },
   secondaryBtn: {
     borderRadius: 14,

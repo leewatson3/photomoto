@@ -5,30 +5,35 @@ import { StatusBar } from 'expo-status-bar'
 import { memo, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import {
   ActivityIndicator,
+  Animated,
   Dimensions,
   FlatList,
+  Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  type GestureResponderEvent,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Glass from '../../src/components/Glass'
+import GradientRing from '../../src/components/GradientRing'
 import IridescentStar from '../../src/components/IridescentStar'
 import PhotoImage, { prefetchPhotos } from '../../src/components/PhotoImage'
 import { supabase } from '../../src/lib/supabase'
 import { timeAgo } from '../../src/lib/time'
 import colors from '../../src/theme/colors'
-import { AVATAR_TONES, RADIUS, SERIF, SHADOW, TAB_BAR_SPACE } from '../../src/theme/tokens'
+import { AVATAR_TONES, RADIUS, SERIF, SHADOW, SUNSET, TAB_BAR_SPACE } from '../../src/theme/tokens'
 
-const CARD_WIDTH = Dimensions.get('window').width - 32
-// Cards take the photo's own shape, kept between 3:4 portrait and 1.6:1
-// landscape so a photo is never squashed and only trimmed at the extremes.
-const MIN_ASPECT = 0.75
-const MAX_ASPECT = 1.6
+const CARD_WIDTH = Dimensions.get('window').width - 24
+// A post takes its photo's own shape, kept between 4:5 portrait and 1.91:1
+// landscape (the usual social-feed limits): never squashed, rarely trimmed.
+const MIN_ASPECT = 0.8
+const MAX_ASPECT = 1.91
 const DEFAULT_ASPECT = 0.8
+const DOUBLE_TAP_MS = 280
 // Posts per request; more load as the user nears the end of the list.
 const PAGE_SIZE = 20
 const PHOTO_COLUMNS = 'id, user_name, initials, caption, event_name, image_url, created_at'
@@ -44,12 +49,12 @@ type Photo = {
 }
 
 const HIGHLIGHTS: { id: string; label: string; icon: ComponentProps<typeof Ionicons>['name'] }[] = [
-  { id: '1', label: 'Top shotis', icon: 'trophy-outline' },
-  { id: '2', label: 'Opening', icon: 'musical-notes-outline' },
-  { id: '3', label: 'Crowd', icon: 'people-outline' },
-  { id: '4', label: 'Sunset', icon: 'sunny-outline' },
-  { id: '5', label: 'Food', icon: 'fast-food-outline' },
-  { id: '6', label: 'VIP', icon: 'star-outline' },
+  { id: '1', label: 'Top shotis', icon: 'trophy' },
+  { id: '2', label: 'Opening', icon: 'musical-notes' },
+  { id: '3', label: 'Crowd', icon: 'people' },
+  { id: '4', label: 'Sunset', icon: 'sunny' },
+  { id: '5', label: 'Food', icon: 'fast-food' },
+  { id: '6', label: 'VIP', icon: 'star' },
 ]
 
 function initialsOf(name: string): string {
@@ -122,11 +127,12 @@ export default function FeedScreen() {
     setRefreshing(false)
   }
 
-  const toggleLike = useCallback((id: string) => {
+  const setLike = useCallback((id: string, value: boolean) => {
     setLiked((prev) => {
+      if (prev.has(id) === value) return prev
       const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (value) next.add(id)
+      else next.delete(id)
       return next
     })
   }, [])
@@ -134,22 +140,30 @@ export default function FeedScreen() {
   // Built once and passed as an element: an inline component function here
   // would remount the whole row on every render.
   const header = (
-    <View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.storiesRow}>
-        {HIGHLIGHTS.map((h, i) => (
-          <TouchableOpacity key={h.id} style={styles.storyItem} onPress={() => router.push('/(tabs)/highlights')}>
-            <View style={[styles.storyTile, { backgroundColor: AVATAR_TONES[i % AVATAR_TONES.length] }]}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.storiesRow}>
+      <TouchableOpacity style={styles.storyItem} onPress={() => router.push('/(tabs)/camera')}>
+        <GradientRing size={70} seen>
+          <View style={[styles.storyFill, { backgroundColor: colors.nightMid }]}>
+            <Text style={styles.storyInitials}>{myInitials}</Text>
+          </View>
+        </GradientRing>
+        <LinearGradient colors={SUNSET} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={styles.addBadge}>
+          <Ionicons name="add" size={14} color={colors.white} />
+        </LinearGradient>
+        <Text style={styles.storyLabel} numberOfLines={1}>Your shot</Text>
+      </TouchableOpacity>
+
+      {HIGHLIGHTS.map((h, i) => (
+        <TouchableOpacity key={h.id} style={styles.storyItem} onPress={() => router.push('/(tabs)/highlights')}>
+          <GradientRing size={70}>
+            <View style={[styles.storyFill, { backgroundColor: AVATAR_TONES[i % AVATAR_TONES.length] }]}>
               <Ionicons name={h.icon} size={24} color={colors.white} />
             </View>
-            <Text style={styles.storyLabel} numberOfLines={1}>{h.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-
-      <Text style={styles.sectionTitle}>
-        Latest <Text style={styles.sectionTitleMuted}>shotis</Text>
-      </Text>
-    </View>
+          </GradientRing>
+          <Text style={styles.storyLabel} numberOfLines={1}>{h.label}</Text>
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
   )
 
   return (
@@ -160,15 +174,11 @@ export default function FeedScreen() {
         <IridescentStar size={22} />
         <Text style={styles.wordmark}>PhotoMoto</Text>
         <View style={styles.flex} />
-        <TouchableOpacity onPress={() => router.push('/my-tickets')} accessibilityLabel="My tickets">
-          <Glass style={styles.roundBtn} tint={colors.glassLight}>
-            <Ionicons name="ticket-outline" size={19} color={colors.white} />
-          </Glass>
+        <TouchableOpacity onPress={() => router.push('/my-tickets')} style={styles.topIcon} accessibilityLabel="My tickets">
+          <Ionicons name="ticket-outline" size={24} color={colors.white} />
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} accessibilityLabel="Profile">
-          <View style={styles.meAvatar}>
-            <Text style={styles.meAvatarText}>{myInitials}</Text>
-          </View>
+        <TouchableOpacity onPress={() => router.push('/(tabs)/johnte')} style={styles.topIcon} accessibilityLabel="Chat with Johnte">
+          <Ionicons name="chatbubble-ellipses-outline" size={24} color={colors.white} />
         </TouchableOpacity>
       </View>
 
@@ -183,7 +193,7 @@ export default function FeedScreen() {
             item={item}
             avatarColor={AVATAR_TONES[index % AVATAR_TONES.length]}
             isLiked={liked.has(item.id)}
-            onToggleLike={toggleLike}
+            onSetLike={setLike}
           />
         )}
         extraData={liked}
@@ -194,7 +204,7 @@ export default function FeedScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.6}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.white} />
+          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
         }
         ListEmptyComponent={
           !loading ? (
@@ -208,7 +218,7 @@ export default function FeedScreen() {
         ListFooterComponent={
           loading || loadingMore ? (
             <View style={styles.loadingWrap}>
-              <ActivityIndicator size={loading ? 'large' : 'small'} color={colors.white} />
+              <ActivityIndicator size={loading ? 'large' : 'small'} color={colors.accent} />
             </View>
           ) : undefined
         }
@@ -222,63 +232,101 @@ const PostCard = memo(function PostCard({
   item,
   avatarColor,
   isLiked,
-  onToggleLike,
+  onSetLike,
 }: {
   item: Photo
   avatarColor: string
   isLiked: boolean
-  onToggleLike: (id: string) => void
+  onSetLike: (id: string, value: boolean) => void
 }) {
   const [aspect, setAspect] = useState(DEFAULT_ASPECT)
+  const lastTap = useRef(0)
+  // In state rather than a ref: the value is created once and read in render.
+  const [heart] = useState(() => new Animated.Value(0))
+  const [heartScale] = useState(() => heart.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }))
+
   const onAspect = useCallback((a: number) => {
     setAspect(Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, a)))
   }, [])
 
+  // Double-tap the photo to like it, with a heart that pops and fades.
+  function onPhotoPress(e: GestureResponderEvent) {
+    const now = e.nativeEvent.timestamp
+    if (now - lastTap.current < DOUBLE_TAP_MS) {
+      lastTap.current = 0
+      onSetLike(item.id, true)
+      heart.setValue(0)
+      Animated.sequence([
+        Animated.spring(heart, { toValue: 1, friction: 4, tension: 120, useNativeDriver: true }),
+        Animated.timing(heart, { toValue: 0, duration: 250, delay: 350, useNativeDriver: true }),
+      ]).start()
+    } else {
+      lastTap.current = now
+    }
+  }
+
+  function share() {
+    const text = [
+      item.caption ? `“${item.caption}”` : null,
+      `${item.user_name} at ${item.event_name}, on PhotoMoto`,
+      item.image_url,
+    ].filter(Boolean).join('\n')
+    Share.share({ message: text }).catch(() => {})
+  }
+
   return (
-    <View style={[styles.card, { height: CARD_WIDTH / aspect }]}>
-      <PhotoImage
-        uri={item.image_url}
-        recyclingKey={item.id}
-        style={StyleSheet.absoluteFill}
-        iconSize={56}
-        onAspect={onAspect}
-      />
-
-      <LinearGradient
-        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0.85)']}
-        locations={[0.45, 0.65, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-
-      {/* Who posted it */}
-      <Glass style={styles.authorPill}>
-        <View style={[styles.authorAvatar, { backgroundColor: avatarColor }]}>
-          <Text style={styles.authorAvatarText}>{item.initials}</Text>
-        </View>
-        <View>
-          <Text style={styles.authorName} numberOfLines={1}>{item.user_name}</Text>
-          <Text style={styles.authorMeta}>{timeAgo(item.created_at)}</Text>
-        </View>
-      </Glass>
-
-      {/* Caption, event and like */}
-      <View style={styles.cardBottom}>
-        <View style={styles.flex}>
-          {item.caption ? (
-            <Text style={styles.cardTitle} numberOfLines={2}>{item.caption.toUpperCase()}</Text>
-          ) : null}
-          <View style={styles.eventPill}>
-            <Ionicons name="location-outline" size={12} color={colors.white} />
-            <Text style={styles.eventPillText} numberOfLines={1}>{item.event_name}</Text>
+    <View style={styles.card}>
+      <View style={styles.postHeader}>
+        <GradientRing size={40} ring={2} gap={2}>
+          <View style={[styles.storyFill, { backgroundColor: avatarColor }]}>
+            <Text style={styles.postAvatarText}>{item.initials}</Text>
           </View>
+        </GradientRing>
+        <View style={styles.flex}>
+          <Text style={styles.postUser} numberOfLines={1}>{item.user_name}</Text>
+          <Text style={styles.postMeta} numberOfLines={1}>{item.event_name}</Text>
         </View>
-        <TouchableOpacity onPress={() => onToggleLike(item.id)} accessibilityLabel={isLiked ? 'Unlike' : 'Like'}>
-          <Glass style={styles.likeBtn}>
-            <Ionicons name={isLiked ? 'heart' : 'heart-outline'} size={22} color={isLiked ? '#FF4D6D' : colors.white} />
-          </Glass>
-        </TouchableOpacity>
       </View>
+
+      <Pressable onPress={onPhotoPress}>
+        <PhotoImage
+          uri={item.image_url}
+          recyclingKey={item.id}
+          style={{ width: CARD_WIDTH, height: CARD_WIDTH / aspect }}
+          iconSize={56}
+          onAspect={onAspect}
+        />
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.bigHeart, { opacity: heart, transform: [{ scale: heartScale }] }]}
+        >
+          <Ionicons name="heart" size={96} color={colors.white} />
+        </Animated.View>
+      </Pressable>
+
+      <View style={styles.actions}>
+        <TouchableOpacity onPress={() => onSetLike(item.id, !isLiked)} style={styles.actionBtn}
+          accessibilityLabel={isLiked ? 'Unlike' : 'Like'}>
+          <Ionicons name={isLiked ? 'heart' : 'heart-outline'} size={27} color={isLiked ? colors.like : colors.white} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={share} style={styles.actionBtn} accessibilityLabel="Share">
+          <Ionicons name="paper-plane-outline" size={25} color={colors.white} />
+        </TouchableOpacity>
+        <View style={styles.flex} />
+        <LinearGradient colors={SUNSET} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.eventPill}>
+          <Ionicons name="location" size={11} color={colors.white} />
+          <Text style={styles.eventPillText} numberOfLines={1}>{item.event_name}</Text>
+        </LinearGradient>
+      </View>
+
+      {isLiked && <Text style={styles.likedBy}>Liked by you</Text>}
+      {item.caption ? (
+        <Text style={styles.caption}>
+          <Text style={styles.captionUser}>{item.user_name} </Text>
+          {item.caption}
+        </Text>
+      ) : null}
+      <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
     </View>
   )
 })
@@ -287,51 +335,42 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.night },
   flex: { flex: 1 },
 
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
-  wordmark: { fontFamily: SERIF, fontSize: 24, color: colors.white, letterSpacing: 0.3 },
-  roundBtn: { width: 40, height: 40, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  meAvatar: {
-    width: 40, height: 40, borderRadius: 13, backgroundColor: colors.nightLight,
-    borderWidth: 1, borderColor: colors.glassBorder, alignItems: 'center', justifyContent: 'center',
-  },
-  meAvatarText: { fontSize: 13, fontWeight: '700', color: colors.white },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 4 },
+  wordmark: { fontFamily: SERIF, fontSize: 26, color: colors.white, letterSpacing: 0.3 },
+  topIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
 
-  storiesRow: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, gap: 14 },
-  storyItem: { alignItems: 'center', gap: 6, width: 66 },
-  storyTile: {
-    width: 62, height: 62, borderRadius: RADIUS.tile, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: colors.glassBorder,
+  storiesRow: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14, gap: 12 },
+  storyItem: { alignItems: 'center', gap: 6, width: 74 },
+  storyFill: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
+  storyInitials: { fontSize: 20, fontWeight: '700', color: colors.white },
+  addBadge: {
+    position: 'absolute', top: 50, right: 4, width: 22, height: 22, borderRadius: 11,
+    borderWidth: 2, borderColor: colors.night, alignItems: 'center', justifyContent: 'center',
   },
   storyLabel: { fontSize: 11, color: colors.dustMid, textAlign: 'center' },
 
-  sectionTitle: { fontSize: 22, fontWeight: '700', color: colors.white, paddingHorizontal: 16, marginTop: 18, marginBottom: 12 },
-  sectionTitleMuted: { color: colors.stone, fontWeight: '400' },
-
   card: {
-    width: CARD_WIDTH, alignSelf: 'center', marginBottom: 18, borderRadius: RADIUS.card,
-    overflow: 'hidden', backgroundColor: colors.nightMid, ...SHADOW,
+    width: CARD_WIDTH, alignSelf: 'center', marginBottom: 16, borderRadius: RADIUS.card,
+    overflow: 'hidden', backgroundColor: colors.nightMid,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder, ...SHADOW,
   },
-  authorPill: {
-    position: 'absolute', top: 12, left: 12, maxWidth: '75%',
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 6, paddingLeft: 6, paddingRight: 14, borderRadius: RADIUS.pill,
-  },
-  authorAvatar: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  authorAvatarText: { fontSize: 11, fontWeight: '700', color: colors.white },
-  authorName: { fontSize: 13, fontWeight: '600', color: colors.white },
-  authorMeta: { fontSize: 11, color: 'rgba(255,255,255,0.7)' },
+  postHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  postAvatarText: { fontSize: 12, fontWeight: '700', color: colors.white },
+  postUser: { fontSize: 14, fontWeight: '700', color: colors.white },
+  postMeta: { fontSize: 12, color: colors.stone, marginTop: 1 },
+  bigHeart: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 
-  cardBottom: {
-    position: 'absolute', left: 16, right: 14, bottom: 16,
-    flexDirection: 'row', alignItems: 'flex-end', gap: 12,
-  },
-  cardTitle: { fontSize: 20, fontWeight: '800', color: colors.white, letterSpacing: 0.4, marginBottom: 8 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingTop: 8 },
+  actionBtn: { padding: 6 },
   eventPill: {
-    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%',
-    backgroundColor: colors.accent, borderRadius: RADIUS.pill, paddingHorizontal: 10, paddingVertical: 4,
+    flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '55%',
+    borderRadius: RADIUS.pill, paddingHorizontal: 10, paddingVertical: 4, marginRight: 4,
   },
-  eventPillText: { fontSize: 12, fontWeight: '600', color: colors.white },
-  likeBtn: { width: 46, height: 46, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  eventPillText: { fontSize: 11, fontWeight: '700', color: colors.white },
+  likedBy: { fontSize: 13, fontWeight: '700', color: colors.white, paddingHorizontal: 14, marginTop: 4 },
+  caption: { fontSize: 14, color: colors.dust, paddingHorizontal: 14, marginTop: 4, lineHeight: 19 },
+  captionUser: { fontWeight: '700', color: colors.white },
+  time: { fontSize: 11, color: colors.stone, paddingHorizontal: 14, marginTop: 6, marginBottom: 14 },
 
   loadingWrap: { paddingVertical: 40, alignItems: 'center' },
   emptyWrap: { alignItems: 'center', paddingTop: 80, gap: 12 },

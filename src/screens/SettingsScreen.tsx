@@ -23,6 +23,14 @@ import { showSheet } from '../components/Sheet'
 import { loadMyProfile, updateMyProfile, type DmPolicy, type Profile } from '../lib/profiles'
 import { JOHNTE_ENABLED } from '../lib/features'
 import { updateSettings, useSettings, type EventSort, type JohnteLanguage, type MapsApp } from '../lib/settings'
+import {
+  DEFAULT_PREFS,
+  loadNotificationPrefs,
+  logOut as signOutAndForgetDevice,
+  pushSupported,
+  saveNotificationPrefs,
+  type NotificationPrefs,
+} from '../lib/push'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 
@@ -45,11 +53,31 @@ export default function SettingsScreen() {
   const [pw2, setPw2] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS)
+
   const load = useCallback(async () => {
-    const [{ data: { user } }, p] = await Promise.all([supabase.auth.getUser(), loadMyProfile()])
+    const [{ data: { user } }, p, n] = await Promise.all([supabase.auth.getUser(), loadMyProfile(), loadNotificationPrefs()])
     setEmail(user?.email ?? '')
     setProfile(p)
+    setPrefs(n)
   }, [])
+
+  async function setPref(key: keyof NotificationPrefs, value: boolean) {
+    const before = prefs
+    const next = { ...prefs, [key]: value }
+    setPrefs(next)
+    if (!(await saveNotificationPrefs(next))) {
+      setPrefs(before)
+      Alert.alert('Couldn’t save', 'Check your connection and try again.')
+    }
+  }
+
+  function prefSwitch(key: keyof NotificationPrefs) {
+    return (
+      <Switch value={prefs[key]} onValueChange={(v) => setPref(key, v)}
+        trackColor={{ true: colors.accent, false: colors.nightLight }} thumbColor={colors.white} />
+    )
+  }
 
   useFocusEffect(useCallback(() => { load() }, [load]))
 
@@ -91,7 +119,7 @@ export default function SettingsScreen() {
   function logOut() {
     Alert.alert('Log out', 'Are you sure you want to log out?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Log out', style: 'destructive', onPress: () => { supabase.auth.signOut() } },
+      { text: 'Log out', style: 'destructive', onPress: () => { signOutAndForgetDevice() } },
     ])
   }
 
@@ -151,6 +179,19 @@ export default function SettingsScreen() {
         </Section>
         <Text style={styles.footnote}>
           “People at the same events” means someone who has a ticket to, or is organizing, an event you’re going to.
+        </Text>
+
+        <Section title="Notifications">
+          <Item icon="paper-plane-outline" tint={colors.accent} label="Direct messages" right={prefSwitch('dms')} />
+          <Item icon="chatbubbles-outline" tint={colors.violet} label="Event chats" right={prefSwitch('event_chat')} />
+          <Item icon="megaphone-outline" tint={colors.gold} label="Organizer updates" right={prefSwitch('announcements')} />
+          <Item icon="notifications-outline" tint={colors.sky} label="Phone notification settings" value="Open"
+            onPress={() => Linking.openSettings()} last />
+        </Section>
+        <Text style={styles.footnote}>
+          {pushSupported()
+            ? 'Ticket confirmations always come through. Busy event chats notify you at most every 10 minutes.'
+            : 'Notifications need the installed PhotoMoto app; they don’t work in Expo Go or a simulator.'}
         </Text>
 
         <Section title="Events & maps">

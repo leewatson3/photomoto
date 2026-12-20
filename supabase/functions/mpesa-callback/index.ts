@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { sendPush } from '../_shared/push.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -17,6 +18,23 @@ function tokenMatches(given: string | null): boolean {
   let diff = 0
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i]
   return diff === 0
+}
+
+// "Ticket confirmed" on the buyer's phones. Never lets a push problem affect
+// the payment result Safaricom gets back.
+async function notifyTicket(admin: SupabaseClient, payment: { user_id?: string; event_id?: string | null; quantity?: number }) {
+  try {
+    if (!payment.user_id || !payment.event_id) return
+    const { data: event } = await admin.from('events').select('name').eq('id', payment.event_id).maybeSingle()
+    const qty = payment.quantity && payment.quantity > 1 ? `${payment.quantity} tickets` : 'Your ticket'
+    await sendPush(admin, [payment.user_id], {
+      title: 'Ticket confirmed',
+      body: `${qty} for ${event?.name ?? 'your event'} ${payment.quantity && payment.quantity > 1 ? 'are' : 'is'} ready. Show the QR code at the gate.`,
+      url: '/my-tickets',
+    })
+  } catch (e) {
+    console.error('ticket_push_failed', e instanceof Error ? e.message : String(e))
+  }
 }
 
 serve(async (req) => {
@@ -92,7 +110,7 @@ serve(async (req) => {
           .eq('id', payment.id)
           .eq('status', 'pending')
       } else {
-        await admin
+        const { data: updated } = await admin
           .from('payments')
           .update({
             status: 'paid',
@@ -100,6 +118,9 @@ serve(async (req) => {
           })
           .eq('id', payment.id)
           .eq('status', 'pending')
+          .select('id')
+        // Only the callback that actually marked it paid sends the notice.
+        if (updated?.length) await notifyTicket(admin, payment)
       }
     } else {
       await admin

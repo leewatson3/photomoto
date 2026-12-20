@@ -14,6 +14,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { loadProfiles, promptReport, type Profile } from '../lib/profiles'
+import { notify } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import { formatClock, parseDbTime } from '../lib/time'
 import colors from '../theme/colors'
@@ -181,6 +182,7 @@ export default function ChatRoom({
       return
     }
     const saved = toMessage(kind, data as unknown as Row)
+    notify(kind === 'dm' ? 'dm' : 'event_message', saved.id)
     setMessages((prev) => {
       const withoutTemp = prev.filter((p) => p.id !== temp.id)
       return withoutTemp.some((p) => p.id === saved.id) ? withoutTemp : [saved, ...withoutTemp]

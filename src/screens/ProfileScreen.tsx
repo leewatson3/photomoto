@@ -17,6 +17,7 @@ import PhotoImage from '../components/PhotoImage'
 import { unreadCount } from '../lib/dms'
 import { JOHNTE_ENABLED } from '../lib/features'
 import { initialsOf, loadProfile as loadPublicProfile } from '../lib/profiles'
+import { logOut } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import colors from '../theme/colors'
 import { AURORA, SUNSET } from '../theme/tokens'
@@ -88,7 +89,7 @@ export default function ProfileScreen() {
   function handleLogout() {
     Alert.alert('Log out', 'Are you sure you want to log out?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Log out', style: 'destructive', onPress: () => { supabase.auth.signOut() } },
+      { text: 'Log out', style: 'destructive', onPress: () => { logOut() } },
     ])
   }
 

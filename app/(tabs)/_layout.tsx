@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons'
 import type { Session } from '@supabase/supabase-js'
-import { Tabs, useRouter } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { Tabs, useRouter, type Href } from 'expo-router'
+import * as Notifications from 'expo-notifications'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native'
 import { initialsOf, loadProfile } from '../../src/lib/profiles'
+import { registerForPush, urlFromResponse } from '../../src/lib/push'
 import { supabase } from '../../src/lib/supabase'
 import GlassTabBar from '../../src/components/GlassTabBar'
 import PhotoImage from '../../src/components/PhotoImage'
@@ -41,6 +43,22 @@ export default function TabLayout() {
     })
     return () => { alive = false }
   }, [userId, session])
+
+  // Signed in: make sure this phone can get notifications.
+  useEffect(() => {
+    if (userId) registerForPush()
+  }, [userId])
+
+  // A tapped notification opens its screen (also when it launched the app).
+  const response = Notifications.useLastNotificationResponse()
+  const handled = useRef<string | null>(null)
+  useEffect(() => {
+    const url = urlFromResponse(response)
+    const id = response?.notification.request.identifier ?? null
+    if (!userId || !url || !id || handled.current === id) return
+    handled.current = id
+    router.push(url as Href)
+  }, [response, userId, router])
 
   if (loading) {
     return (

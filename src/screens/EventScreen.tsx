@@ -31,6 +31,7 @@ import {
 import { directionsUrl, mapUrl, openDirections, openMap } from '../lib/maps'
 import { loadProfile, myUserId, promptReport, startDm, type Profile } from '../lib/profiles'
 import { useSettings } from '../lib/settings'
+import { notify } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import { timeAgo } from '../lib/time'
 import colors from '../theme/colors'
@@ -191,6 +192,7 @@ export default function EventScreen() {
     setPosting(false)
     if (error) return Alert.alert('Couldn’t post', 'Check your connection and try again.')
     setDraft('')
+    notify('announcement', data.id)
     setAnnouncements((list) => (list.some((a) => a.id === data.id) ? list : [data as Announcement, ...list]))
   }
 
